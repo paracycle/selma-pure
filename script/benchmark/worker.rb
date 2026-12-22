@@ -1,0 +1,59 @@
+# frozen_string_literal: true
+
+# Measures the Selma on the load path and prints one marshalled result per job.
+# usage: ruby -I<lib> worker.rb SECONDS [NAME...]
+
+require "digest"
+require "selma"
+require_relative "inputs"
+require_relative "../../test/benchmark/selma_config"
+
+seconds = Float(ARGV.shift)
+names = ARGV
+rewriters = {
+  "sanitize" => Selma::Rewriter.new(sanitizer: Selma::Sanitizer.new(Selma::Sanitizer::Config::RELAXED)),
+  "rewrite" => Selma::Rewriter.new(sanitizer: nil, handlers: [
+    SelmaConfig::HrefHandler.new, SelmaConfig::SpanHandler.new, SelmaConfig::ImgHandler.new
+  ]),
+}
+clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+stats = defined?(RubyVM::ZJIT) && RubyVM::ZJIT.enabled? && RubyVM::ZJIT.stats_enabled?
+
+results = Benchmarks::Inputs.all.flat_map do |name, html|
+  next [] unless names.empty? || names.include?(name)
+
+  rewriters.map do |job, rewriter|
+    # past the compilation thresholds, and long enough to settle
+    started = clock.call
+    calls = 0
+    while calls < 60 || clock.call - started < seconds / 2
+      rewriter.rewrite(html)
+      calls += 1
+      break if clock.call - started > seconds * 5
+    end
+
+    GC.start
+    GC.disable
+    before = GC.stat(:total_allocated_objects)
+    3.times { rewriter.rewrite(html) }
+    allocated = (GC.stat(:total_allocated_objects) - before) / 3
+    GC.enable
+
+    RubyVM::ZJIT.reset_stats! if stats
+    # the best of several rounds, since noise only ever adds time
+    best = Array.new(5) do
+      started = clock.call
+      calls = 0
+      begin
+        rewriter.rewrite(html)
+        calls += 1
+      end while clock.call - started < seconds / 5
+      (clock.call - started) / calls
+    end.min
+    result = { job: job, input: name, bytes: html.bytesize, seconds: best, allocated: allocated,
+               digest: Digest::SHA256.hexdigest(rewriter.rewrite(html)) }
+    result[:stats] = RubyVM::ZJIT.stats if stats
+    result
+  end
+end
+$stdout.binmode.write(Marshal.dump(results))

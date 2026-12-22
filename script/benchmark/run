@@ -1,0 +1,61 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Compares the speed of this port and of the native gem, each in a process of its own with ZJIT.
+#
+#   script/benchmark/run [--seconds N] [--native LIB] [INPUT...]
+#   script/benchmark/run --stats [INPUT...]    # ZJIT's own counters, with the Ruby build that has them
+#
+# "sanitize" uses the RELAXED config and "rewrite" the handlers of test/benchmark/selma_config.rb. The rewriter is
+# built once and reused. Exits with 1 when the two do not return the same HTML.
+
+require "optparse"
+
+options = { seconds: 1.0, native: File.expand_path("~/src/selma-ref/native/selma/lib"), stats: false,
+            stats_ruby: File.expand_path("~/.rubies/ruby-head-disasm/bin/ruby") }
+OptionParser.new do |parser|
+  parser.on("--seconds N", Float) { |value| options[:seconds] = value }
+  parser.on("--native LIB") { |value| options[:native] = value }
+  parser.on("--stats") { options[:stats] = true }
+  parser.on("--stats-ruby RUBY") { |value| options[:stats_ruby] = value }
+end.parse!
+
+measure = lambda do |lib, ruby, *flags|
+  command = [ruby, "--zjit", *flags, "-W0", "-I", lib, File.expand_path("worker.rb", __dir__), options[:seconds].to_s, *ARGV]
+  output = IO.popen(command, "rb", &:read)
+  $?.success? ? Marshal.load(output) : abort("#{command.join(" ")} failed")
+end
+port_lib = File.expand_path("../../lib", __dir__)
+
+if options[:stats]
+  measure.call(port_lib, options[:stats_ruby], "--zjit-stats-quiet").each do |result|
+    stats = result[:stats]
+    exits = stats.select { |name, count| name.start_with?("exit_") && count.is_a?(Integer) && count > 0 }
+    puts format("%-8s %-15s ratio_in_zjit %6.2f%%  side exits %d", result[:job], result[:input],
+      stats[:ratio_in_zjit] || 0, stats[:side_exit_count] || 0)
+    exits.sort_by { |_name, count| -count }.first(5).each { |name, count| puts format("    %10d %s", count, name) }
+  end
+  exit
+end
+
+ruby = RbConfig.ruby
+port = measure.call(port_lib, ruby)
+native = measure.call(options[:native], ruby)
+puts RUBY_DESCRIPTION
+puts format("%-8s %-15s %9s %12s %12s %7s %14s %14s", "", "input", "bytes", "port MB/s", "native MB/s", "ratio",
+  "port objects", "native objects")
+different = false
+ratios = Hash.new { |hash, key| hash[key] = [] }
+port.zip(native) do |ours, theirs|
+  ratio = theirs[:seconds] / ours[:seconds]
+  ratios[ours[:job]] << ratio
+  same = ours[:digest] == theirs[:digest]
+  different ||= !same
+  puts format("%-8s %-15s %9d %12.1f %12.1f %7.2f %14d %14d%s", ours[:job], ours[:input], ours[:bytes],
+    ours[:bytes] / ours[:seconds] / 1e6, theirs[:bytes] / theirs[:seconds] / 1e6, ratio, ours[:allocated],
+    theirs[:allocated], same ? "" : "  OUTPUT DIFFERS")
+end
+ratios.each do |job, values|
+  puts format("%-8s geometric mean of the ratios: %.2f", job, values.reduce(:*)**(1.0 / values.size))
+end
+exit(1) if different
