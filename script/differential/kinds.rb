@@ -259,6 +259,17 @@ module Differential
       limit = base + pick([@random.rand(0..5000), @random.rand(0..20_000), @random.rand(0..60_000)])
       test_case.merge(memory: { max_allowed_memory_usage: limit, preallocated_parsing_buffer_size: preallocated }.compact)
     end
+
+    private
+
+    # Inside an integration point, lol-html keeps the elements by name.
+    def html
+      return super if chance(0.6)
+
+      names = Array.new(@random.rand(1..60)) { |index| pick(["x#{(97 + (index % 26)).chr}#{(97 + (index / 26)).chr}", "a-#{"b" * @random.rand(1..40)}#{index}", pick(TAGS)]) }
+      tags = Array.new(@random.rand(1..200)) { chance(0.75) ? "<#{pick(names)}>" : "</#{pick(names)}>" }
+      pick(["<svg><desc>", "<math><mi>", "<svg><title><svg><desc>"]) + tags.join
+    end
   end
 
   KINDS = {

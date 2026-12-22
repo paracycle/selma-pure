@@ -63,12 +63,22 @@ class ShortcutsTest < Minitest::Test
   # A search that starts over with every tag takes half a minute here, and otherwise it is less than a tenth of a second.
   def test_time_grows_with_the_input
     rewriter = Selma::Rewriter.new(sanitizer: Selma::Sanitizer.new(Selma::Sanitizer::Config::RELAXED))
-    ["<a title=1 title=2>", "<a title='1' title='2' =>", "<a =x title=y>", "<a title=\"&amp;\">", "<a href=x title=y>", "<x-y></x-z>"].each do |tag|
+    ["<a title=1 title=2>", "<a title='1' title='2' =>", "<a =x title=y>", "<a title=\"&amp;\">", "<a href=x title=y>", "<x-y></x-z>",
+     "<p\ntitle>", "<p title=\" a\">", "<p title=\"é\">"].each do |tag|
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       rewriter.rewrite(tag * 80_000)
 
       assert_operator(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5, tag)
     end
+  end
+
+  def test_time_grows_with_the_input_when_memory_is_limited
+    config = { elements: ["svg", "desc", "custom"] }
+    rewriter = Selma::Rewriter.new(sanitizer: Selma::Sanitizer.new(config), options: { memory: { max_allowed_memory_usage: 2**40 } })
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    rewriter.rewrite("<svg><desc>#{"<x-y>" * 40_000}")
+
+    assert_operator(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5)
   end
 
   def test_benchmark_documents

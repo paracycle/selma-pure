@@ -27,6 +27,7 @@ handlers = [SelmaConfig::HrefHandler.new, SelmaConfig::SpanHandler.new, SelmaCon
 rewriters = {
   "sanitize" => Selma::Rewriter.new(sanitizer: sanitizer.call),
   "rewrite" => Selma::Rewriter.new(sanitizer: nil, handlers: handlers),
+  "with a memory limit" => Selma::Rewriter.new(sanitizer: sanitizer.call, handlers: handlers, options: { memory: { max_allowed_memory_usage: 2**40 } }),
   "both" => Selma::Rewriter.new(sanitizer: sanitizer.call, handlers: handlers),
 }
 measure = lambda do |rewriter, html|

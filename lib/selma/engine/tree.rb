@@ -35,7 +35,7 @@ module Selma
       @text_tag = Tags::UNKNOWN
       @points = []
       @last_points = {}
-      @point_memory = PointMemory.new(0, 0, 0)
+      @point_memory = PointMemory.new(0, 0, 0, 0, 0)
     end
 
     def reset_tree
@@ -50,6 +50,8 @@ module Selma
       @points.clear
       @last_points.clear
       @point_memory.capacity = 0
+      @point_memory.entries = 0
+      @point_memory.literal_bytes = 0
     end
 
     # Applies the scanned start tag. Returns the namespace of its element and leaves the text mode it switches to in
@@ -206,6 +208,7 @@ module Selma
     def remove_points(index)
       while @points.size > index
         point = @points.pop
+        release_point(point) if @memory_limit
         names = @last_points[point.depth]
         point.previous ? names[point.name] = point.previous : names.delete(point.name)
       end
@@ -258,8 +261,8 @@ module Selma
 
     LITERAL_NAMES_SIZE = 128
 
-    # What lol-html has allocated for the points.
-    PointMemory = Struct.new(:capacity, :table, :literals)
+    # What lol-html has allocated for the points, and how much of it they use: entries in the table and bytes of names.
+    PointMemory = Struct.new(:capacity, :table, :literals, :entries, :literal_bytes)
 
     # Like lol-html, this counts the capacity of the list, of the hash table over the names and of the buffer for names
     # that do not fit its name hash. None of them ever shrinks.
@@ -270,15 +273,16 @@ module Selma
         memory.table = 0
         memory.literals = 0
       end
-      if @last_points.sum { |_depth, names| names.size } >= table_limit(memory.table)
+      if memory.entries >= table_limit(memory.table)
         before = table_size(memory.table)
         memory.table = memory.table == 0 ? 4 : memory.table * 2
         # the table also makes room when it updates an entry, and then lol-html does not notice
         charge(table_size(memory.table) - before) unless known
       end
+      memory.entries += 1 unless known
       unless packs?(name)
-        size = @points.sum { |point| packs?(point.name) ? 0 : point.name.bytesize } + name.bytesize
-        while size > memory.literals
+        memory.literal_bytes += name.bytesize
+        while memory.literal_bytes > memory.literals
           added = memory.literals == 0 ? LITERAL_NAMES_SIZE : memory.literals
           charge(added)
           memory.literals += added
@@ -291,6 +295,12 @@ module Selma
       memory.capacity += added
     end
 
+    def release_point(point)
+      memory = @point_memory
+      memory.entries -= 1 if point.previous.nil?
+      memory.literal_bytes -= point.name.bytesize unless packs?(point.name)
+    end
+
     # Buckets of a hash table that is at most 7/8 full, and its size with 24 bytes per entry.
     def table_limit(buckets)
       buckets < 8 ? [buckets - 1, 0].max : buckets / 8 * 7
@@ -300,8 +310,9 @@ module Selma
       buckets == 0 ? 0 : (buckets * 25) + 16
     end
 
+    # Whether lol-html's name hash holds a name: 64 bits have room for a 13th letter when the first is one of the first ten.
     def packs?(name)
-      Tags::INDEX.key?(name) || (name.bytesize <= Tags::PACKED_NAME_LIMIT && name.match?(/\A[a-z1-6]+\z/n))
+      Tags::INDEX.key?(name) || name.match?(/\A(?:[a-z][a-z1-6]{0,11}|[a-j][a-z1-6]{12})\z/n)
     end
   end
 end
