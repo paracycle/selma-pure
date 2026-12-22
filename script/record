@@ -1,0 +1,17 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Runs the cases of test/oracle/cases.rb with the native gem and records its results in test/oracle/expected.json.
+#
+#   script/record [LIB]
+
+$LOAD_PATH.unshift(ARGV.first || File.expand_path("~/src/selma-ref/native/selma/lib"))
+require "json"
+require_relative "differential/runner"
+require_relative "../test/oracle/cases"
+abort("this is not the native gem") unless $LOADED_FEATURES.any? { |path| path.end_with?("/selma/selma.so") }
+
+results = OracleCases.all.transform_values { |test_case| OracleCases.normalize(Differential::Runner.call(test_case)) }
+lines = results.map { |name, result| "#{JSON.generate(name)}: #{JSON.generate(result)}" }
+File.write(File.expand_path("../test/oracle/expected.json", __dir__), "{\n#{lines.join(",\n")}\n}\n")
+puts "#{results.size} results recorded"
