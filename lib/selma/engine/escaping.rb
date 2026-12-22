@@ -240,7 +240,13 @@ module Selma
           after = @reference_end
           if code == DECODED_STRING
             copy_until(pos)
-            href ? @reference.each_byte { |decoded| write(HREF_BYTES[decoded]) } : write(escape_value(@reference))
+            if href
+              @reference.each_byte { |decoded| write(HREF_BYTES[decoded]) }
+            else
+              # `&nvlt;` and `&nvgt;` stand for a `<` or `>` and a combining character
+              first = @reference.getbyte(0)
+              write(first == 60 || first == 62 ? escape_value(@reference) : @reference)
+            end
             @mark = pos = after
             next
           end
