@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "selma/coercion"
-require "selma/config"
 require "selma/html"
 require "selma/sanitizer"
 require "selma/selector"

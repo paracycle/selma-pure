@@ -267,10 +267,11 @@ module Selma
         @point_table = 0
         @point_literals = 0
       end
-      if !known && @last_points.sum { |_depth, names| names.size } >= table_limit(@point_table)
+      if @last_points.sum { |_depth, names| names.size } >= table_limit(@point_table)
         before = table_size(@point_table)
         @point_table = @point_table == 0 ? 4 : @point_table * 2
-        charge(table_size(@point_table) - before)
+        # the table also makes room when it updates an entry, and then lol-html does not notice
+        charge(table_size(@point_table) - before) unless known
       end
       unless packs?(name)
         size = @points.sum { |point| packs?(point.name) ? 0 : point.name.bytesize } + name.bytesize

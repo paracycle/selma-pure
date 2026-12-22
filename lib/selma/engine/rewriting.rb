@@ -122,10 +122,11 @@ module Selma
         end
       end
 
-      # the attribute list exists until the tag is done
-      charged = @memory_limit ? charge_attributes : 0
+      # the attribute list exists until the tag is done, and the tag scanner gets to it after the name
+      charged = @memory_limit && @lexing ? charge_attributes : 0
       known = Tags::FLAGS[tag]
       namespace = @tree_active || known & Tags::WATCHED != 0 ? tree_start(tag, lt + 1) : NS_HTML
+      charged = charge_attributes if @memory_limit && !@lexing
       holds_content = namespace == NS_HTML ? known & Tags::VOID == 0 : !@self_closing
       match(tag, namespace, lt + 1)
       grow_stack if holds_content && @depth == @stack_capacity
@@ -281,35 +282,75 @@ module Selma
     def filter_attributes(tag)
       count = @attribute_count
       names = Array.new(count) { |index| attribute_name(index) }
-      values = Array.new(count) { |index| attribute_value(index) }
       element = tag == Tags::UNKNOWN ? name_string(@tag_from + 1, @name_end) : Tags::NAMES[tag]
       allowed = @policy.allowed[element]
       protocols = @policy.protocols[element]
+      # by name as written, since that is what lol-html looks for; a byte order mark is only missing from `names`
+      positions = {}
+      count.times { |index| (positions[name_string(@name_from[index], @name_to[index])] ||= []) << index }
+      hides_comment = false
       names.each_with_index do |name, index|
-        return false if name.start_with?("<!--")
+        break hides_comment = true if name.start_with?("<!--")
 
-        value = clean_value(values[index])
-        unless (@policy.everywhere.key?(name) || allowed&.key?(name)) &&
-            (value.empty? || (list = protocols && protocols[name]) && protocol_allowed?(list, value) ||
-              list.nil? && !value.include?(SCHEME))
-          remove_attribute(name)
-          next
-        end
-
-        if tag == Tags::META
-          set_own_attribute(name, "utf-8") if name == "charset" && value != "utf-8"
-        elsif !value.empty?
-          set_own_attribute(name, name == "href" ? escape_href(value) : escape_value(value))
+        value = clean_value(attribute_value_in_source(index))
+        if (@policy.everywhere.key?(name) || allowed&.key?(name)) &&
+            (value.empty? || value_allowed?(protocols && protocols[name], value))
+          if tag == Tags::META
+            value = name == "charset" && value != "utf-8" ? "utf-8" : nil
+          elsif value.empty?
+            value = nil
+          else
+            value = name == "href" ? escape_href(value) : escape_value(value)
+          end
+          set_filtered_attribute(positions, name, value) if value
+        elsif !invalid_attribute_name?(name) && (removed = positions.delete(name))
+          removed.each { |position| @name_from[position] = REMOVED_NAME }
+          @tag_edited = true
         end
       end
-      true
+      close_attribute_gaps
+      !hides_comment
     end
 
-    def set_own_attribute(name, value)
-      error = set_attribute(name, value)
-      return unless error
+    # Marks an attribute that `close_attribute_gaps` takes out.
+    REMOVED_NAME = -2
 
-      raise RuntimeError, "ContentHandlerError(#{"`#{error[-3]}` character is forbidden in the attribute name".inspect})"
+    def set_filtered_attribute(positions, name, value)
+      if (forbidden = invalid_attribute_name?(name))
+        message = "`#{forbidden}` character is forbidden in the attribute name"
+        raise RuntimeError, "ContentHandlerError(#{Coercion.rust_debug(message)})"
+      end
+
+      position = positions[name]&.first
+      if position.nil?
+        position = add_attribute(name)
+        positions[name] = [position]
+      end
+      @set_value[position] = value
+      @tag_edited = true
+    end
+
+    def close_attribute_gaps
+      kept = 0
+      index = 0
+      while index < @attribute_count
+        if @name_from[index] != REMOVED_NAME
+          if kept != index
+            attribute_arrays.each { |values| values[kept] = values[index] }
+          end
+          kept += 1
+        end
+        index += 1
+      end
+      @attribute_count = kept
+    end
+
+    def attribute_arrays
+      [@added_name, @set_value, @name_from, @name_to, @value_from, @value_to, @raw_to]
+    end
+
+    def value_allowed?(list, value)
+      list ? protocol_allowed?(list, value) : !value.include?(SCHEME)
     end
 
     def protocol_allowed?(list, value)
@@ -569,8 +610,12 @@ module Selma
 
     def attribute_value(index)
       value = @set_value[index]
-      return without_bom(value) if value
+      return without_bom(value).dup if value
 
+      attribute_value_in_source(index)
+    end
+
+    def attribute_value_in_source(index)
       from = @value_from[index]
       from < 0 ? "".b : without_bom(@src.byteslice(from, @value_to[index] - from))
     end
@@ -599,22 +644,23 @@ module Selma
       end
 
       index = find_attribute(name)
-      if index < 0
-        index = @attribute_count
-        @attribute_count += 1
-        @added_name[index] = name
-        @name_from[index] = @name_to[index] = @value_from[index] = @value_to[index] = @raw_to[index] = -1
-      end
+      index = add_attribute(name) if index < 0
       @set_value[index] = value
       @tag_edited = true
       nil
     end
 
+    def add_attribute(name)
+      index = @attribute_count
+      @attribute_count += 1
+      @added_name[index] = name
+      @name_from[index] = @name_to[index] = @value_from[index] = @value_to[index] = @raw_to[index] = -1
+      index
+    end
+
     def remove_attribute(name)
       while (index = find_attribute(name)) >= 0
-        [@added_name, @set_value, @name_from, @name_to, @value_from, @value_to, @raw_to].each do |values|
-          values.delete_at(index)
-        end
+        attribute_arrays.each { |values| values.delete_at(index) }
         @attribute_count -= 1
         @tag_edited = true
       end
@@ -686,8 +732,9 @@ module Selma
       name_string(@tag_from + 1, @name_end)
     end
 
+    # As a new String, like `attribute_value`.
     def chunk_text
-      @chunk_text || @src.byteslice(@chunk_from, @chunk_to - @chunk_from)
+      @chunk_text&.dup || @src.byteslice(@chunk_from, @chunk_to - @chunk_from)
     end
 
     def text_type_name
