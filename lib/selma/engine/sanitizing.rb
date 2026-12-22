@@ -655,7 +655,10 @@ module Selma
         lt = src.byteindex(LT, from) || @len
         @next_lt = lt
       end
-      lt < to || (src.getbyte(from - 1) != 34 && double_quote?(from, to))
+      return true if lt < to
+      return false if src.getbyte(from - 1) == 34
+
+      double_quote?(from, to)
     end
 
     def safe_in_href?(from, to)
