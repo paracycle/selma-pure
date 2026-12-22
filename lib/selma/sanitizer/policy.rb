@@ -146,7 +146,7 @@ module Selma
           offset = @rules.size
           @rules.concat(row(element, names))
           tag = Tags.index(element)
-          tag == Tags::UNKNOWN ? @custom_rows[element] = offset : @rows[tag] = offset
+          tag == Tags::UNKNOWN ? @custom_rows[Tags.key(element)] = offset : @rows[tag] = offset
         end
       end
 

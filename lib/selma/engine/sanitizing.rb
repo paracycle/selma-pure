@@ -34,9 +34,11 @@ module Selma
     def setup_sanitizing
       @depth = 0
       @open = [] # tag * 16 + what the element does to its end tag
-      @open_name = []
+      @open_name = [] # of UNKNOWN elements, see `name_id`
       @open_count = Array.new(Tags::NAMES.size + 1, 0)
-      @open_names = {}
+      @open_names = Hash.new(0) # how many are open of each
+      @unpacked_names = {}
+      @name_buffer = "".b
       @removed_at = -1
       @suspicious = false
       @next_gt = 0
@@ -69,6 +71,7 @@ module Selma
       @depth = 0
       @open_count.fill(0)
       @open_names.clear unless @open_names.empty?
+      @unpacked_names.clear unless @unpacked_names.empty?
       @removed_at = -1
       @suspicious = false
       @next_gt = 0
@@ -195,14 +198,23 @@ module Selma
       grow_stack if depth == @stack_capacity
       @open[depth] = (tag * 16) + end_action
       @open_count[tag] += 1
-      remember_name(depth, lt + 1) if tag == Tags::UNKNOWN
+      if tag == Tags::UNKNOWN
+        name = name_id(lt + 1)
+        @open_name[depth] = name
+        @open_names[name] += 1
+      end
       @depth = depth + 1
     end
 
-    def remember_name(depth, from)
-      name = name_string(from, @name_end)
-      @open_name[depth] = name
-      @open_names[name] = @open_names.fetch(name, 0) + 1
+    # An integer for the scanned name of an UNKNOWN tag, which starts at *from*: its key, or a negative number that this
+    # string's scan gives it.
+    def name_id(from)
+      return @name_key if @name_key > 0
+
+      buffer = @name_buffer
+      buffer.bytesplice(0, buffer.bytesize, @src, from, @name_end - from)
+      buffer.downcase!
+      @unpacked_names[buffer] ||= -1 - @unpacked_names.size
     end
 
     def plain_end_tag(lt)
@@ -255,8 +267,8 @@ module Selma
       if tag == Tags::UNKNOWN
         return -1 if @open_names.empty?
 
-        name = name_string(name_from, @name_end)
-        return -1 unless @open_names.key?(name)
+        name = name_id(name_from)
+        return -1 if @open_names[name] == 0
 
         depth = @depth - 1
         depth -= 1 until @open[depth] >> 4 == Tags::UNKNOWN && @open_name[depth] == name
@@ -286,11 +298,7 @@ module Selma
     def forget_element(index)
       tag = @open[index] >> 4
       @open_count[tag] -= 1
-      return unless tag == Tags::UNKNOWN
-
-      name = @open_name[index]
-      left = @open_names[name] - 1
-      left == 0 ? @open_names.delete(name) : @open_names[name] = left
+      @open_names[@open_name[index]] -= 1 if tag == Tags::UNKNOWN
     end
 
     # ---- unfinished tags at the end of the input -------------------------------------------------------------------
@@ -354,7 +362,9 @@ module Selma
         byte = src.getbyte(from)
         break if byte == 62
         # `=` cannot be removed, `<!--` removes the element, and a byte order mark is not seen
-        return rewind(mark, used, UNUSUAL) if byte == 61 || byte == 60 || byte == 0xEF
+        if byte == 61 || byte == 0xEF || (byte == 60 && src.getbyte(from + 1) == 33)
+          return rewind(mark, used, UNUSUAL)
+        end
 
         pos = scan_after_name(scan_attribute_name(from))
         return rewind(mark, used, -1) if pos < 0
@@ -455,7 +465,9 @@ module Selma
     # Where the rules for an element outside the tag table start.
     def custom_row(lt)
       rows = @policy.custom_rows
-      rows.empty? ? 0 : rows.fetch(name_string(lt + 1, @name_end), 0)
+      return 0 if rows.empty?
+
+      rows.fetch(@name_key > 0 ? @name_key : name_string(lt + 1, @name_end), 0)
     end
 
     # The column of the scanned name, which starts at *from*, in the rules; or -1.

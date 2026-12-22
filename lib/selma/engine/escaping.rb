@@ -111,12 +111,30 @@ module Selma
       return NO_REFERENCE if byte != 59 || pos - from < 2 || pos - from > 31
 
       @reference_end = pos + 1
-      return 38 if pos - from == 3 && same_name?(from, pos, "amp") && src.getbyte(from) == 97
+      character = markup_character(from, pos - from)
+      return character if character > 0
 
       @reference = ENTITIES[src.byteslice(from, pos - from)]
       return NO_REFERENCE if @reference.nil?
 
       @reference.bytesize == 1 ? @reference.getbyte(0) : DECODED_STRING
+    end
+
+    # The four references that markup needs, without a string to look them up. Returns 0 for others.
+    def markup_character(from, size)
+      src = @src
+      first = src.getbyte(from)
+      if size == 2
+        return 0 unless src.getbyte(from + 1) == 116
+
+        first == 108 ? 60 : (first == 103 ? 62 : 0)
+      elsif first == 97
+        size == 3 && src.getbyte(from + 1) == 109 && src.getbyte(from + 2) == 112 ? 38 : 0
+      elsif first == 113 && size == 4
+        src.getbyte(from + 1) == 117 && src.getbyte(from + 2) == 111 && src.getbyte(from + 3) == 116 ? 34 : 0
+      else
+        0
+      end
     end
 
     # *pos* is after the `&#`.
@@ -155,12 +173,14 @@ module Selma
     def judged_undecoded?(from, to, rule)
       src = @src
       if rule == Policy::ALLOWED
-        # only `://` matters
+        # only `://` matters, which numbers, `&colon;` and `&sol;` can stand for
         while (from = src.byteindex(AMPERSAND, from)) && from < to
-          code = decode_reference(from, to)
-          return false if code == 58 || code == 47
-
           from += 1
+          byte = from < to ? src.getbyte(from) : 0
+          next unless byte == 35 || byte == 99 || byte == 115
+
+          code = decode_reference(from - 1, to)
+          return false if code == 58 || code == 47
         end
       else
         # only what comes before the first of these matters

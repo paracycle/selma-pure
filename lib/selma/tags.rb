@@ -41,6 +41,11 @@ module Selma
         INDEX.fetch(name, UNKNOWN)
       end
 
+      # What the engine looks up a name outside this list by: packed if possible.
+      def key(name)
+        name.match?(/\A[a-z][a-z1-6]{0,11}\z/) ? pack(name) : name
+      end
+
       private
 
       def bits(flag, names)

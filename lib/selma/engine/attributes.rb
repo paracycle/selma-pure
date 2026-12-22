@@ -14,6 +14,7 @@ module Selma
 
     def setup_attributes
       @name_end = 0
+      @name_key = 0
       @self_closing = false
       @ends_in_equals = false
       # The attribute scanned last. A name or value is a pair of offsets; an attribute without a value has -1 for both
@@ -37,7 +38,8 @@ module Selma
     end
 
     # Scans the tag name that starts at *pos* with a letter. Returns its index and leaves the end of the name in
-    # @name_end, which is -1 when the input ends inside the name.
+    # @name_end, which is -1 when the input ends inside the name. The packed name of an UNKNOWN tag is in @name_key, or 0
+    # when it cannot be packed.
     def scan_tag_name(pos)
       src = @src
       len = src.bytesize
@@ -53,7 +55,10 @@ module Selma
           @name_end = pos
           # `tag_index`, which is too long for ZJIT to inline
           entry = Tags::ENTRIES[(key ^ (key >> 9) ^ (key >> 16) ^ (key >> 27)) & Tags::SLOT_MASK]
-          return entry >> 8 == key ? entry & 255 : Tags::UNKNOWN
+          return entry & 255 if entry >> 8 == key
+
+          @name_key = key
+          return Tags::UNKNOWN
         elsif byte >= 49 && byte <= 54
           key = (key * 32) + byte - 49
         elsif byte >= 65 && byte <= 90
@@ -76,11 +81,15 @@ module Selma
       src = @src
       len = @len
       packed_to = pos
+      @name_key = 0
       while pos < len
         byte = src.getbyte(pos)
         if byte == 62 || byte == 47 || whitespace?(byte)
           @name_end = pos
-          return tag_index(key) if pos == packed_to
+          if pos == packed_to
+            @name_key = key
+            return tag_index(key)
+          end
           return Tags::FOREIGNOBJECT if same_name?(from, pos, Tags::NAMES[Tags::FOREIGNOBJECT])
 
           return Tags::UNKNOWN
