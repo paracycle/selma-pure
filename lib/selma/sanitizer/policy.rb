@@ -35,6 +35,21 @@ module Selma
         :keys, :key_ids, :key_mask, :rules, :rows, :custom_rows, :row_size, :protocol_lists,
         :long_names, :first_long_id
 
+      class << self
+        def action(flags, tag)
+          return KEEP if flags & ALLOW != 0
+
+          known = Tags::FLAGS[tag]
+          return REMOVE | REMOVE_WITH_TEXT if known & Tags::REMOVE_TEXT != 0 || flags & REMOVE_CONTENTS != 0
+          return REMOVE if flags & WRAP_WHITESPACE == 0
+
+          known & Tags::SELF_CLOSING == 0 ? REMOVE | SPACE_BEFORE | SPACE_AFTER : REMOVE | SPACE_AFTER
+        end
+      end
+
+      # What to do with an element the config does not mention.
+      ACTIONS = Array.new(Tags::NAMES.size + 1) { |tag| action(0, tag) }.freeze
+
       def initialize(config)
         # like the native gem, without default values and whatever a subclass of Hash does
         config = Hash[config]
@@ -48,7 +63,8 @@ module Selma
         @escape_tagfilter = config.fetch(:escape_tagfilter, true) ? true : false
         @allow_comments = config.fetch(:allow_comments, false) ? true : false
         @allow_doctype = config.fetch(:allow_doctype, true) ? true : false
-        @actions = Array.new(@flags.size) { |tag| action(@flags[tag], tag) }
+        @actions = ACTIONS.dup
+        @flags.each_with_index { |flags, tag| @actions[tag] = self.class.action(flags, tag) if flags > 0 }
         pack_rules
       end
 
@@ -79,22 +95,33 @@ module Selma
         names.each { |name| @flags[Tags.index(Coercion.utf8(name))] |= flag if name.is_a?(String) }
       end
 
+      # What the engine looks a name up by, which is binary. ASCII is the same in either encoding.
+      def key(name)
+        name = Coercion.utf8(name)
+        name.ascii_only? ? name : name.b
+      end
+
       def read_attributes(attributes)
         attributes.each do |element, names|
+          given = nil
           Coercion.array(names).each do |name|
             next unless name.is_a?(String)
 
-            element = Coercion.utf8(element.to_s)
-            (element == "all" ? @everywhere : (@allowed[element.b] ||= {}))[Coercion.utf8(name).b] = true
+            given ||= allowed_for(key(element.to_s))
+            given[key(name)] = true
           end
         end
       end
 
+      def allowed_for(element)
+        element == "all" ? @everywhere : @allowed[element] ||= {}
+      end
+
       def read_protocols(protocols)
         protocols.each do |element, attributes|
-          element = Coercion.utf8(element).b
+          element = key(element)
           Hash[Coercion.hash(attributes)].each do |attribute, list|
-            attribute = Coercion.utf8(attribute).b
+            attribute = key(attribute)
             if list.is_a?(Array)
               raise ArgumentError, "`:all` must be passed outside of an array" if list.include?(:all)
             elsif list == :all
@@ -120,20 +147,12 @@ module Selma
 
       def protocol_names(name)
         case name
-        when String then [name.encode(Encoding::UTF_8, invalid: :replace, undef: :replace).b]
+        when String
+          name = name.encode(Encoding::UTF_8, invalid: :replace, undef: :replace) unless name.encoding == Encoding::UTF_8
+          [name.ascii_only? ? name : name.b]
         when :relative then ["#", "/"]
         else []
         end
-      end
-
-      def action(flags, tag)
-        return KEEP if flags & ALLOW != 0
-
-        known = Tags::FLAGS[tag]
-        return REMOVE | REMOVE_WITH_TEXT if known & Tags::REMOVE_TEXT != 0 || flags & REMOVE_CONTENTS != 0
-        return REMOVE if flags & WRAP_WHITESPACE == 0
-
-        known & Tags::SELF_CLOSING == 0 ? REMOVE | SPACE_BEFORE | SPACE_AFTER : REMOVE | SPACE_AFTER
       end
 
       # ---- packed attribute rules ------------------------------------------------------------------------------------

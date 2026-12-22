@@ -32,7 +32,7 @@ Most of what a rewrite allocates are the strings and objects the handlers ask fo
 | | port | native |
 | --- | --- | --- |
 | sanitizer and rewriter, frozen config | 0.9 | 23 to 28 |
-| sanitizer, unfrozen config | 65 | 19 |
+| sanitizer, unfrozen config | 55 | 19 |
 | rewriter with three handlers | 3.9 | 1.1 |
 
 A config is remembered only when `Ractor.shareable?` says that it is frozen through and through, by identity and per
