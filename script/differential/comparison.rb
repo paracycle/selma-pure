@@ -1,0 +1,139 @@
+# frozen_string_literal: true
+
+require "etc"
+require "pp"
+require_relative "reducer"
+
+module Differential
+  # Answers test cases with the native gem, with this port, and with this port without its shortcuts, and finds the cases
+  # on which they differ.
+  #
+  # Two differences are known and only counted. The native gem ends the process on a few arguments for which this port raises
+  # an exception. And in the final pass, lol-html takes what follows `<noscript x=>` for text from
+  # the next tag on that makes it change its parsing mode, and then gets confused about where that text ends: after
+  # `<noscript x=><script></script></noscript>` it lets a live `<script>` through. This port goes on looking for tags.
+  class Comparison
+    NATIVE = File.expand_path("~/src/selma-ref/native/selma/lib")
+    PORT = File.expand_path("../../lib", __dir__)
+
+    # *failing* holds the indices of the cases on which the sides differ, *known* the number of those left out.
+    Result = Struct.new(:cases, :outputs, :failing, :known)
+
+    # One Selma in a process of its own. A case that kills the process has the result :crash.
+    class Side
+      WORKER = File.expand_path("worker.rb", __dir__)
+
+      def initialize(lib, *arguments)
+        @command = [RbConfig.ruby, "--zjit", "-W0", "-I", lib, WORKER, *arguments]
+        start
+      end
+
+      def send(cases)
+        Marshal.dump(cases, @io)
+        @io.flush
+      rescue Errno::EPIPE
+        nil
+      end
+
+      def receive(cases)
+        Marshal.load(@io)
+      rescue EOFError, TypeError
+        start
+        return [[:crash]] if cases.size == 1
+
+        cases.flat_map { |test_case| run([test_case]) }
+      end
+
+      def run(cases)
+        send(cases)
+        receive(cases)
+      end
+
+      private
+
+      def start
+        @io&.close
+        @io = IO.popen(@command, "r+b", err: File::NULL)
+      end
+    end
+
+    def initialize(native: NATIVE, jobs: [Etc.nprocessors / 3, 1].max, failures: 3)
+      @native = native
+      @jobs = jobs
+      @failures = failures
+    end
+
+    # Runs the case the block returns for every index in *indices*, in several processes. A block that returns nil skips
+    # one.
+    def run(indices, &make)
+      readers = Array.new(@jobs) do |job|
+        reader, writer = IO.pipe(binmode: true)
+        fork do
+          reader.close
+          Marshal.dump(work(indices, job, &make), writer)
+          writer.close
+          exit!(0)
+        end
+        writer.close
+        reader
+      end
+      answers = readers.map { |reader| Marshal.load(reader) }
+      Process.waitall
+      Result.new(answers.sum { |answer| answer[0] }, answers.sum { |answer| answer[1] },
+        answers.flat_map { |answer| answer[2] }.sort, answers.sum { |answer| answer[3] })
+    end
+
+    # Prints *test_case* reduced, with its results.
+    def explain(test_case)
+      # stay with the kind of difference that was found
+      agreement = ->(results) { results.values.map { |result| results.values.index(result) } }
+      original = agreement.call(answer(test_case))
+      reduced = Reducer.new(test_case) { |candidate| agreement.call(answer(candidate)) == original }.call
+      pp(reduced)
+      answer(reduced).each { |name, result| puts "  #{name}: #{result.inspect}" }
+    end
+
+    # The result of every side.
+    def answer(test_case)
+      sides.transform_values { |side| side.run([test_case]).first }
+    end
+
+    private
+
+    def sides
+      @sides ||= { native: Side.new(@native), port: Side.new(PORT), general: Side.new(PORT, "general") }
+    end
+
+    def work(indices, job)
+      count = 0
+      outputs = 0
+      failing = []
+      known = 0
+      mine = (indices.min + job).step(by: @jobs, to: indices.max)
+      mine.each_slice(100) do |batch|
+        cases = batch.to_h { |index| [index, yield(index)] }.compact
+        next if cases.empty?
+
+        count += cases.size
+        sides.each_value { |side| side.send(cases.values) }
+        results = sides.values.map { |side| side.receive(cases.values) }
+        cases.each_key.with_index do |index, position|
+          answers = results.map { |result| result[position] }
+          outputs += 1 if answers[0][0] == :output
+          next if answers.uniq.size == 1
+
+          known?(*answers) ? known += 1 : failing << index
+        end
+        break if failing.size >= @failures * 20
+      end
+      [count, outputs, failing, known]
+    end
+
+    def known?(native, port, general)
+      return false unless port == general
+      return port[0] == :error if native == [:crash]
+
+      native[0] == :output && native[1].match?(/<noscript[^>]*=\s*>/i)
+    end
+  end
+end
