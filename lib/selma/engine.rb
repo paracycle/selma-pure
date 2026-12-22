@@ -206,7 +206,7 @@ module Selma
         elsif byte == 47
           pos = slash(lt)
         elsif byte == 33
-          pos = markup_declaration(lt)
+          pos = comment?(lt) ? comment(lt, lt + 4) : markup_declaration(lt)
         elsif byte == 63
           pos = bogus_comment(lt, lt + 2)
         else
@@ -243,7 +243,7 @@ module Selma
           byte = lt + 2 < len ? src.getbyte(lt + 2) : 0
           pos = byte >= 97 && byte <= 122 ? plain_end_tag(lt) : slash(lt)
         elsif byte == 33
-          pos = markup_declaration(lt)
+          pos = comment?(lt) ? comment(lt, lt + 4) : markup_declaration(lt)
         elsif byte == 63
           pos = bogus_comment(lt, lt + 2)
         else
@@ -296,6 +296,10 @@ module Selma
     end
 
     # ---- tokenizer: comments, doctypes and CDATA sections --------------------------------------------------------------
+
+    def comment?(lt)
+      lt + 3 < @len && @src.getbyte(lt + 2) == 45 && @src.getbyte(lt + 3) == 45
+    end
 
     # After `<!`.
     def markup_declaration(lt)
@@ -560,6 +564,7 @@ module Selma
           end
         elsif state == ESCAPED || state == ESCAPED_DASH_DASH
           if state == ESCAPED
+            pos = script_text_end(pos)
             match = keyword(pos, DASHES)
             return finish_script(from, tag, pos) if match < 0
 
@@ -611,6 +616,7 @@ module Selma
             state = ESCAPED
           end
         elsif state == DOUBLE_ESCAPED || state == DOUBLE_ESCAPED_END_NAME
+          pos = script_text_end(pos) if state == DOUBLE_ESCAPED
           match = keyword(pos, state == DOUBLE_ESCAPED ? DASHES : SCRIPT_KEYWORD)
           return finish_script(from, tag, pos) if match < 0
 
@@ -660,6 +666,19 @@ module Selma
           end
         end
       end
+    end
+
+    # Where the text of an escaped script may change state next: at a dash, a `<`, or the end of the input.
+    def script_text_end(pos)
+      src = @src
+      len = src.bytesize
+      while pos < len
+        byte = src.getbyte(pos)
+        break if byte == 60 || byte == 45
+
+        pos += 1
+      end
+      pos
     end
 
     # The input ended inside an escaped script; *held* is where a partly matched keyword starts.
