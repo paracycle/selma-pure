@@ -163,6 +163,8 @@ module OracleCases
         "enough memory for the open elements" => { html: "<b>" * 9, handlers: [handler(element: "b")], memory: { max_allowed_memory_usage: 2688 } },
         "too little memory for the attributes" => { html: "<b #{"a " * 9}>", handlers: [handler(element: "b")], memory: { max_allowed_memory_usage: 2751 } },
         "too little memory for what is left over" => { html: "<b #{"a" * 2000}", handlers: [handler(element: "b")], memory: { max_allowed_memory_usage: 2000 } },
+        "too little memory for the attributes of two tags in the final pass" => { html: "<svg a=1 /><script a=1>", sanitizer: { elements: ["svg", "script"], attributes: { all: ["a"] } }, handlers: [], memory: { max_allowed_memory_usage: 2303 } },
+        "enough memory for the attributes of two tags in the final pass" => { html: "<svg a=1 /><script a=1>", sanitizer: { elements: ["svg", "script"], attributes: { all: ["a"] } }, handlers: [], memory: { max_allowed_memory_usage: 2304 } },
       }
     end
 

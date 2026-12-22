@@ -121,7 +121,10 @@ module Selma
         end_action = sanitize_element(tag, lt, pos, holds_content)
       end
       open_element(tag, lt, end_action) if holds_content
-      @memory_used -= charge_attributes if @memory_limit && @pass == RECHECK && rechecks?(tag, namespace)
+      if @memory_limit && @pass == RECHECK && rechecks?(tag, namespace)
+        charged = charge_attributes
+        @memory_used -= charged
+      end
       pos
     end
 
