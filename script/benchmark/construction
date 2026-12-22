@@ -1,0 +1,34 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Measures what it costs to make a rewriter, for the Selma on the load path.
+#
+#   ruby --zjit -W0 -I lib script/benchmark/construction
+#   ruby --zjit -W0 -I ~/src/selma-ref/native/selma/lib script/benchmark/construction
+
+require_relative "jobs"
+
+relaxed = Selma::Sanitizer::Config::RELAXED
+unfrozen = Selma::Sanitizer::Config.merge(relaxed)
+handlers = [SelmaConfig::HrefHandler.new, SelmaConfig::SpanHandler.new, SelmaConfig::ImgHandler.new]
+html = Benchmarks::Inputs.all.fetch("fragment-small")
+jobs = {
+  "sanitizer, frozen config" => -> { Selma::Sanitizer.new(relaxed) },
+  "sanitizer, unfrozen config" => -> { Selma::Sanitizer.new(unfrozen) },
+  "sanitizer and rewriter, frozen config" => -> { Selma::Rewriter.new(sanitizer: Selma::Sanitizer.new(relaxed)) },
+  "  and fragment-small" => -> { Selma::Rewriter.new(sanitizer: Selma::Sanitizer.new(relaxed)).rewrite(html) },
+  "rewriter with three handlers" => -> { Selma::Rewriter.new(sanitizer: nil, handlers: handlers) },
+  "  and fragment-small " => -> { Selma::Rewriter.new(sanitizer: nil, handlers: handlers).rewrite(html) },
+}
+300.times { jobs.each_value(&:call) }
+jobs.each do |name, job|
+  best = Array.new(7) do
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    3000.times { job.call }
+    (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) / 3000
+  end.min
+  before = GC.stat(:total_allocated_objects)
+  10.times { job.call }
+  objects = (GC.stat(:total_allocated_objects) - before) / 10
+  puts format("%-40s %8.2f us %6d objects", name, best * 1e6, objects)
+end

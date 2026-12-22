@@ -4,18 +4,11 @@
 # usage: ruby -I<lib> worker.rb SECONDS [NAME...]
 
 require "digest"
-require "selma"
-require_relative "inputs"
-require_relative "../../test/benchmark/selma_config"
+require_relative "jobs"
 
 seconds = Float(ARGV.shift)
 names = ARGV
-rewriters = {
-  "sanitize" => Selma::Rewriter.new(sanitizer: Selma::Sanitizer.new(Selma::Sanitizer::Config::RELAXED)),
-  "rewrite" => Selma::Rewriter.new(sanitizer: nil, handlers: [
-    SelmaConfig::HrefHandler.new, SelmaConfig::SpanHandler.new, SelmaConfig::ImgHandler.new
-  ]),
-}
+rewriters = Benchmarks.rewriters
 clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
 stats = defined?(RubyVM::ZJIT) && RubyVM::ZJIT.enabled? && RubyVM::ZJIT.stats_enabled?
 

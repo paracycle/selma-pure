@@ -33,6 +33,7 @@ The two builds have separate gem homes. Measure pure and native in separate proc
 - `lib/selma/engine.rb`: the scan over the input, shared by everything. `engine/attributes.rb` scans tags,
   `engine/tree.rb` is lol-html's tree builder simulation and ambiguity guard, `engine/sanitizing.rb` the short path for
   sanitizing without handlers and for the final pass, `engine/rewriting.rb` the general path with handlers,
+  `engine/escaping.rb` decodes and escapes values, as strings for the general path and in the input for the short one,
   `engine/matching.rb` runs the selectors that `matcher.rb` compiled.
 - `lib/selma/sanitizer/policy.rb`: a config as tables by tag index. `lib/selma/tags.rb`: what is known about tag names.
 - `lib/selma/selector/css.rb`: the selector parser.
@@ -46,12 +47,14 @@ With `ruby` standing for `~/.rubies/ruby-head/bin/ruby`:
 
 - All tests: `for f in test/*_test.rb; do ruby --zjit -W0 -Ilib -Itest $f; done`. `selma_*_test.rb` are upstream's,
   `oracle_test.rb` replays recorded results of the native gem, `shortcuts_test.rb` compares the short with the general
-  path, `rewriter_reuse_test.rb` covers reuse, threads and expired objects.
+  path, `rewriter_reuse_test.rb` covers reuse, threads, frozen configs and expired objects.
 - Compare with the native gem: `ruby script/compare --seed 1 --count 1000000` (about half a minute). A seed is one case;
   `--seed N --count 1` repeats it. Differences are printed reduced.
 - Add a recorded case: edit `test/oracle/cases.rb`, then `ruby -W0 script/record`, which needs the native gem.
 - Benchmark: `ruby script/benchmark/run [--seconds N] [INPUT...]`. Fails when the outputs differ.
-- ZJIT counters: `ruby script/benchmark/run --stats [INPUT...]`, which uses the disasm build.
+- ZJIT counters: `ruby script/benchmark/run --stats [INPUT...]`, which uses the disasm build. `docs/PERFORMANCE.md` has the
+  tools for machine code, allocations and construction.
+- Look for more than linear time: `ruby --zjit script/growth --seed 1 --count 40000` (about a minute).
 - Gem: `gem build selma-pure.gemspec`.
 
 ## Rules
@@ -61,5 +64,7 @@ With `ruby` standing for `~/.rubies/ruby-head/bin/ruby`:
 - Exceptions inside an engine leave its state undefined; `Rewriter#rewrite` drops the engine then.
 - This is a sanitizer. When speed and matching the oracle conflict, matching wins, and every fast path needs a test
   that compares it with the general path.
+- Read `docs/PERFORMANCE.md` before changing a hot method. An engine has at most 126 instance variables, `!=` on integers
+  is slow, and loops over bytes are methods of their own.
 - No caches keyed by the input document, and no code that recognises the benchmark documents.
 - Report numbers with the command that produced them.

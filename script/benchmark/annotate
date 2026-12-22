@@ -1,0 +1,51 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Profiles one job on one input with Linux perf and puts the samples next to ZJIT's machine code.
+#
+#   script/benchmark/annotate JOB INPUT [FILE]
+#
+# Prints the share of time per method and per line. FILE gets the listing: x86 under the HIR instruction it comes from,
+# with the share of samples in front. PERF names the perf binary. Uses the Ruby build with a disassembler, so the
+# proportions count and not the speed. A method shows up once per version ZJIT compiled; the last one is current.
+
+require "tmpdir"
+
+job, input, listing = ARGV
+abort "usage: annotate JOB INPUT [FILE]" unless input
+root = File.expand_path("../..", __dir__)
+ruby = File.expand_path("~/.rubies/ruby-head-disasm/bin/ruby")
+perf = ENV.fetch("PERF", "perf")
+program = <<~RUBY
+  require "#{root}/script/benchmark/jobs"
+  rewriter = Benchmarks.rewriters.fetch(#{job.inspect})
+  html = Benchmarks::Inputs.all.fetch(#{input.inspect})
+  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  rewriter.rewrite(html) while Process.clock_gettime(Process::CLOCK_MONOTONIC) - started < 4
+RUBY
+
+Dir.mktmpdir do |directory|
+  system(perf, "record", "-q", "-o", "#{directory}/perf.data", "-F", "10000", "-e", "cycles:u", ruby, "--zjit",
+    "--zjit-dump-disasm=#{directory}", "-W0", "-I", "#{root}/lib", "-e", program, err: File::NULL, exception: true)
+  addresses = IO.popen([perf, "script", "-i", "#{directory}/perf.data", "-F", "ip"], err: File::NULL, &:readlines)
+  samples = addresses.map { |line| line.strip.hex }.tally
+  total = addresses.size.to_f
+  methods = Hash.new(0)
+  lines = Hash.new(0)
+  method = line = nil
+  annotated = File.readlines(Dir["#{directory}/zjit_*.log"].first).map do |text|
+    method, line = $1, $2 if text =~ /# bb\d+\(.*\): (.+)@\S*?((?:lib|script)\/\S+:\d+)$/
+    count = text =~ /\A\s+0x(\h+): / ? samples.fetch($1.hex, 0) : 0
+    next "       #{text}" if count == 0
+
+    methods[method] += count
+    lines["#{method} #{line}"] += count
+    format("%6.2f %s", count * 100 / total, text)
+  end
+  File.write(listing, annotated.join) if listing
+  puts format("%6.2f%% in ZJIT's code", methods.values.sum * 100 / total)
+  { "methods" => methods, "lines" => lines }.each do |title, counts|
+    puts "", "#{title}:"
+    counts.sort_by { |_name, count| -count }.first(20).each { |name, count| puts format("%6.2f%% %s", count * 100 / total, name) }
+  end
+end
