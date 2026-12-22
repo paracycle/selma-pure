@@ -85,7 +85,7 @@ module Selma
       name_end = @name_end
       return finish(lt) if name_end < 0
 
-      if @state != Tags::DATA
+      unless @state == Tags::DATA
         @state = Tags::DATA
         @text_type = Tags::DATA
       end
@@ -93,25 +93,30 @@ module Selma
       @attribute_count = 0
       @self_closing = false
       @ends_in_equals = false
+      action = @actions[tag]
+      emitting = @emitting
       if @src.getbyte(name_end) == 62
         pos = name_end + 1
       else
-        filtered = @actions[tag] == Policy::KEEP && @emitting && @pass == SANITIZE
+        filtered = action == Policy::KEEP && emitting && @pass == SANITIZE
         pos = filtered ? filter_start_tag(tag, lt) : scan_attributes(name_end, @tree_active || @memory_limit)
         pos = scan_attributes(name_end, true) if pos == UNUSUAL
         return finish(unfinished_plain_start_tag(tag, lt)) if pos < 0
       end
 
       known = Tags::FLAGS[tag]
-      namespace = NS_HTML
-      if @tree_active || known & Tags::WATCHED != 0
+      if @tree_active || known & Tags::WATCHED > 0
         namespace = watched_start_tag(tag, lt)
         holds_content = namespace == NS_HTML ? known & Tags::VOID == 0 : !@self_closing
       else
+        namespace = NS_HTML
         holds_content = known & Tags::VOID == 0
       end
 
-      end_action = @emitting ? sanitize_element(tag, lt, pos, holds_content) : END_UNCHANGED
+      end_action = END_UNCHANGED
+      if emitting && !(action == Policy::KEEP && @attribute_count == 0 && !(tag == Tags::IFRAME))
+        end_action = sanitize_element(tag, lt, pos, holds_content)
+      end
       open_element(tag, lt, end_action) if holds_content
       @memory_used -= charge_attributes if @memory_limit && @pass == RECHECK && rechecks?(tag, namespace)
       pos
@@ -203,7 +208,7 @@ module Selma
     end
 
     def plain_end_tag(lt)
-      if @state != Tags::DATA
+      unless @state == Tags::DATA
         @state = Tags::DATA
         @text_type = Tags::DATA
       end
@@ -223,7 +228,7 @@ module Selma
       end
 
       depth = @depth - 1
-      if depth >= 0 && @open_tag[depth] == tag && tag != Tags::UNKNOWN
+      if depth >= 0 && @open_tag[depth] == tag && tag < Tags::UNKNOWN
         end_action = @open_end[depth]
         @open_count[tag] -= 1
       else
@@ -239,7 +244,7 @@ module Selma
         @emitting = true
         @mark = lt
       end
-      if end_action != END_UNCHANGED && @emitting
+      if end_action > END_UNCHANGED && @emitting
         copy_until(lt)
         write(SPACE) if end_action == END_REMOVED_WITH_SPACE
         @mark = pos
@@ -374,13 +379,13 @@ module Selma
         end
 
         written = true
-        if from != edge + 1 || src.getbyte(edge) != 32
+        unless from == edge + 1 && src.getbyte(edge) == 32
           respaced = true
           copy_until(edge)
           write(SPACE)
           @mark = from
         end
-        if fate != UNTOUCHED
+        if fate > UNTOUCHED
           changed = true
           write_value(fate, id == Policy::HREF) if fate == REWRITTEN || !plainly_quoted?
         end
@@ -462,7 +467,7 @@ module Selma
       keys = @keys
       mask = @key_mask
       slot = (key ^ (key >> 7) ^ (key >> 17)) & mask
-      while (found = keys[slot]) != key
+      until (found = keys[slot]) == key
         return -1 if found == 0
 
         slot = (slot + 1) & mask

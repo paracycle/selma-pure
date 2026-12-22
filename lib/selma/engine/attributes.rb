@@ -40,21 +40,22 @@ module Selma
     # @name_end, which is -1 when the input ends inside the name.
     def scan_tag_name(pos)
       src = @src
+      len = src.bytesize
       from = pos
       limit = pos + Tags::PACKED_NAME_LIMIT
-      limit = @len if limit > @len
+      limit = len if limit > len
       key = 0
       while pos < limit
         byte = src.getbyte(pos)
         if byte >= 97 && byte <= 122
           key = (key * 32) + byte - 91
-        elsif byte == 62 || byte == 32 || byte == 47 || byte == 10 || byte == 9 || byte == 13 || byte == 12
+        elsif byte == 62 || byte == 32
           @name_end = pos
           return tag_index(key)
-        elsif byte >= 65 && byte <= 90
-          key = (key * 32) + byte - 59
         elsif byte >= 49 && byte <= 54
           key = (key * 32) + byte - 49
+        elsif byte >= 65 && byte <= 90
+          key = (key * 32) + byte - 59
         else
           break
         end
@@ -64,14 +65,8 @@ module Selma
     end
 
     def tag_index(key)
-      keys = Tags::KEYS
-      slot = (key ^ (key >> 11) ^ (key >> 23)) & Tags::SLOT_MASK
-      while (found = keys[slot]) != key
-        return Tags::UNKNOWN if found == 0
-
-        slot = (slot + 1) & Tags::SLOT_MASK
-      end
-      Tags::IDS[slot]
+      entry = Tags::ENTRIES[(key ^ (key >> 9) ^ (key >> 16) ^ (key >> 27)) & Tags::SLOT_MASK]
+      entry >> 8 == key ? entry & 255 : Tags::UNKNOWN
     end
 
     # The rest of a name that did not end within the packed part.
@@ -142,7 +137,7 @@ module Selma
             @self_closing = true
             return pos
           end
-        elsif byte == 32 || (byte <= 13 && byte >= 9 && byte != 11)
+        elsif byte == 32 || whitespace?(byte)
           pos += 1
         else
           return pos
@@ -161,20 +156,15 @@ module Selma
       @scanned_name_to = pos
       @scanned_to = pos
       byte = src.getbyte(pos)
-      if byte != 61
-        if byte != 62 && byte != 47
-          pos = skip_whitespace(pos)
-          return -1 if pos >= len
+      return scan_value(pos + 1) if byte == 61
 
-          byte = src.getbyte(pos)
-        end
-        if byte != 61
-          @scanned_value_from = -1
-          @scanned_value_to = -1
-          return pos
-        end
-      end
-      scan_value(pos + 1)
+      pos = skip_whitespace(pos)
+      return -1 if pos >= len
+      return scan_value(pos + 1) if src.getbyte(pos) == 61
+
+      @scanned_value_from = -1
+      @scanned_value_to = -1
+      pos
     end
 
     # Scans an attribute name and leaves its key in @scanned_key, which is 0 for one that cannot be packed. Returns the
@@ -206,12 +196,9 @@ module Selma
         pos += 1
         key = 0
       end
-      if pos < len && src.getbyte(pos) != 61
-        packed_to = pos
-        pos = attribute_name_end(pos)
-        key = 0 if pos != packed_to
-      end
-      @scanned_key = key
+      packed_to = pos
+      pos = attribute_name_end(pos) unless pos < len && src.getbyte(pos) == 61
+      @scanned_key = pos == packed_to ? key : 0
       pos
     end
 
@@ -220,7 +207,7 @@ module Selma
       len = src.bytesize
       while pos < len
         byte = src.getbyte(pos)
-        break if byte == 61 || byte == 62 || byte == 32 || byte == 47 || (byte <= 13 && byte >= 9 && byte != 11)
+        break if byte == 61 || byte == 62 || byte == 32 || byte == 47 || whitespace?(byte)
 
         pos += 1
       end
@@ -234,7 +221,7 @@ module Selma
       return -1 if pos >= len
 
       byte = src.getbyte(pos)
-      if byte == 32 || (byte <= 13 && byte >= 9 && byte != 11)
+      if whitespace?(byte)
         pos = skip_whitespace(pos)
         return -1 if pos >= len
 
@@ -267,7 +254,7 @@ module Selma
       len = src.bytesize
       while pos < len
         byte = src.getbyte(pos)
-        break if byte == 62 || byte == 32 || (byte <= 13 && byte >= 9 && byte != 11)
+        break if byte <= 62 && (byte == 62 || whitespace?(byte))
 
         pos += 1
       end

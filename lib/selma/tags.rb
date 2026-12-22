@@ -23,12 +23,17 @@ module Selma
     PACKED_NAME_LIMIT = 12
     FOREIGNOBJECT = INDEX.fetch("foreignobject")
 
-    # Open addressing: KEYS[slot] is a packed name, 0 marks a free slot, IDS[slot] is the tag index.
-    SLOT_MASK = 1023
+    # The table that finds a tag's index by its packed name: an entry is the name * 256 + the index. The shifts in `slot`
+    # are chosen so that every name has a slot of its own, which leaves one comparison for a lookup.
+    SLOT_MASK = 2047
 
     class << self
       def pack(name)
         name.each_byte.inject(0) { |key, byte| (key * 32) + (byte >= 97 ? byte - 91 : byte - 49) }
+      end
+
+      def slot(key)
+        (key ^ (key >> 9) ^ (key >> 16) ^ (key >> 27)) & SLOT_MASK
       end
 
       # The index of an already lowercased name.
@@ -43,21 +48,16 @@ module Selma
       end
     end
 
-    keys = Array.new(SLOT_MASK + 1, 0)
-    ids = Array.new(SLOT_MASK + 1, UNKNOWN)
-    # common names first, so they sit in their own slot
-    common = %w[a p div span li td tr br img b i em strong ul h1 h2 h3 h4 th code pre table]
-    (common + (NAMES - common)).each do |name|
+    entries = Array.new(SLOT_MASK + 1, UNKNOWN)
+    NAMES.each do |name|
       next if name.size > PACKED_NAME_LIMIT
 
       key = pack(name)
-      slot = (key ^ (key >> 11) ^ (key >> 23)) & SLOT_MASK
-      slot = (slot + 1) & SLOT_MASK while keys[slot] != 0
-      keys[slot] = key
-      ids[slot] = INDEX.fetch(name)
+      raise "two tag names share a slot" if entries[slot(key)] != UNKNOWN
+
+      entries[slot(key)] = (key * 256) + INDEX.fetch(name)
     end
-    KEYS = keys.freeze
-    IDS = ids.freeze
+    ENTRIES = entries.freeze
 
     # Text parsing modes; TEXT_BITS of a tag's flags hold the mode its start tag switches to.
     DATA = 0

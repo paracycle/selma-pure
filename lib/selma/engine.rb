@@ -90,7 +90,7 @@ module Selma
       while pos >= 0
         state = @state
         pos = if state == Tags::DATA || state == Tags::DATA_AS_OTHER
-          data(pos)
+          kind == REWRITE ? data(pos) : plain_data(pos)
         elsif state == Tags::SCRIPT
           script(pos)
         elsif state == Tags::CDATA
@@ -153,10 +153,10 @@ module Selma
       size = pos - mark
       return if size <= 0
 
+      @mark = pos
       used = @out.bytesize
       grow_output(used + size) if used + size > @capacity
       @out.bytesplice(used, 0, @src, mark, size)
-      @mark = pos
     end
 
     def write(string)
@@ -202,7 +202,7 @@ module Selma
 
         byte = src.getbyte(lt + 1)
         if (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
-          pos = @pass == REWRITE ? start_tag(lt) : plain_start_tag(lt)
+          pos = start_tag(lt)
         elsif byte == 47
           pos = slash(lt)
         elsif byte == 33
@@ -214,6 +214,42 @@ module Selma
           pos = lt + 1
         end
         return pos if pos < 0 || @state != Tags::DATA
+      end
+      pos
+    end
+
+    # `data` without handlers, when text is of no interest.
+    def plain_data(pos)
+      src = @src
+      len = src.bytesize
+      count = 0
+      while count < BATCH
+        count += 1
+        lt = @next_lt
+        if lt < pos
+          # a tag often follows right after another, and then a search costs more than a look
+          lt = pos < len && src.getbyte(pos) == 60 ? pos : src.byteindex(LT, pos) || len
+          @next_lt = lt
+        end
+        if lt >= len - 1
+          # see `slash_comment`
+          return finish(lt == len && pos == @slash_comment_end && !@lexing ? @slash_comment : lt)
+        end
+
+        byte = src.getbyte(lt + 1)
+        if (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
+          pos = plain_start_tag(lt)
+        elsif byte == 47
+          pos = slash(lt)
+        elsif byte == 33
+          pos = markup_declaration(lt)
+        elsif byte == 63
+          pos = bogus_comment(lt, lt + 2)
+        else
+          less_than(lt, lt + 1)
+          pos = lt + 1
+        end
+        return pos unless pos >= 0 && @state == Tags::DATA
       end
       pos
     end
@@ -372,7 +408,7 @@ module Selma
     end
 
     def whitespace?(byte)
-      byte == 32 || (byte <= 13 && byte >= 9 && byte != 11)
+      byte <= 32 && (byte == 32 || (byte <= 13 && byte >= 9 && byte != 11))
     end
 
     def letter?(byte)
