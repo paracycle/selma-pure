@@ -1,7 +1,54 @@
 # selma-pure
 
-A pure Ruby port of [Selma](https://github.com/gjtorikian/selma) and of the part of
-[lol-html](https://github.com/cloudflare/lol-html) it uses: an HTML sanitizer and CSS-selector-driven rewriter with
-no native extension. It keeps Selma's API (`require "selma"`) and is written for ZJIT on Ruby 4.1.
+A pure Ruby port of [Selma](https://github.com/gjtorikian/selma) 0.5.4 and of the part of
+[lol-html](https://github.com/cloudflare/lol-html) it uses: an HTML sanitizer and rewriter driven by CSS selectors, with
+no native extension and no dependencies. It keeps Selma's API and output, and is written for ZJIT on Ruby 4.1.
 
-Status: under construction. See `AGENTS.md` for how it is built, checked and measured.
+```ruby
+require "selma"
+
+sanitizer = Selma::Sanitizer.new(Selma::Sanitizer::Config::RELAXED)
+Selma::Rewriter.new(sanitizer: sanitizer).rewrite(%(<p onclick="x()">Hi <script>alert(1)</script></p>))
+# => "<p>Hi </p>"
+
+class Links
+  SELECTOR = Selma::Selector.new(match_element: "a[href]", match_text_within: "p", ignore_text_within: ["code"])
+
+  def selector
+    SELECTOR
+  end
+
+  def handle_element(element)
+    element["rel"] = "nofollow"
+  end
+
+  def handle_text_chunk(text)
+    text.replace(text.to_s.sub(":tada:", "🎉"), as: :html)
+  end
+end
+
+Selma::Rewriter.new(sanitizer: nil, handlers: [Links.new]).rewrite(%(<p>:tada: <a href="/">x</a></p>))
+# => "<p>🎉 <a href=\"/\" rel=\"nofollow\">x</a></p>"
+```
+
+[Selma's README](https://github.com/gjtorikian/selma#readme) describes configs, selectors and handlers. Build a rewriter
+once and reuse it: building it does the work that does not depend on the input. It can be shared between threads.
+
+It needs Ruby 3.3 or later. Only Ruby 4.1 (ruby-head) is tested.
+
+## Differences from the native gem
+
+- Using `Element#[]`, `remove_and_keep_content` or one of the methods that insert content after the handler has returned
+  raises a RuntimeError. The native gem ends the process with an exception that cannot be rescued.
+- In the final pass, which removes disallowed tags that handlers inserted, markup after `<noscript x=>` (a `noscript`
+  whose last attribute has an equals sign and no value) is still sanitized. lol-html may take it for text and let it
+  through.
+- `max_allowed_memory_usage` counts what lol-html would count, not what Ruby uses. The numbers are those of a 64-bit
+  build of lol-html, so a limit stops the same inputs.
+- `Selma::Rewriter`, `Selma::Sanitizer` and `Selma::Selector` are ordinary classes: subclasses work, and their instances
+  can be duplicated.
+
+## Development
+
+`AGENTS.md` has the commands for tests, comparison with the native gem, and benchmarks. The licenses of both projects are
+in `LICENSE.txt`.

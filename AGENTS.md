@@ -12,7 +12,9 @@ same behaviour as the native gem, throughput competitive with it under ZJIT on R
 - `~/nokogiri-pure/docs/ZJIT_PLAYBOOK.md`: ZJIT lessons from the sibling port. Check a claim before relying on it.
 - `~/src/ruby/zjit/src`: ZJIT itself, the same commit as both Ruby builds.
 
-## Known difference between the oracle and Selma's contract
+## Known differences
+
+The README lists where this port differs from the native gem. Besides those, the oracle differs from Selma's contract:
 
 `attribute_source_location` on an attribute written without `=` returns `nil` in Selma 0.5.4 (documented and tested);
 the oracle returns `{name:, value: nil}` because of the newer lol-html. Selma's contract wins.
@@ -25,14 +27,38 @@ the oracle returns `{name:, value: nil}` because of the newer lol-html. Selma's 
 
 The two builds have separate gem homes. Measure pure and native in separate processes: both define `Selma`.
 
+## Layout
+
+- `lib/selma/rewriter.rb`: the public class. It resolves handlers and options into a `Plan` and keeps engines for reuse.
+- `lib/selma/engine.rb`: the scan over the input, shared by everything. `engine/attributes.rb` scans tags,
+  `engine/tree.rb` is lol-html's tree builder simulation and ambiguity guard, `engine/sanitizing.rb` the short path for
+  sanitizing without handlers and for the final pass, `engine/rewriting.rb` the general path with handlers,
+  `engine/matching.rb` runs the selectors that `matcher.rb` compiled.
+- `lib/selma/sanitizer/policy.rb`: a config as tables by tag index. `lib/selma/tags.rb`: what is known about tag names.
+- `lib/selma/selector/css.rb`: the selector parser.
+
+The short path skips the final pass unless something set `@suspicious`. Anything that could make the output parse
+differently from the input has to set it; `test/shortcuts_test.rb` and `script/compare` check that.
+
 ## Commands
 
-Run the upstream suite: `for f in test/*_test.rb; do ~/.rubies/ruby-head/bin/ruby -W0 -Ilib -Itest $f; done`
+With `ruby` standing for `~/.rubies/ruby-head/bin/ruby`:
+
+- All tests: `for f in test/*_test.rb; do ruby --zjit -W0 -Ilib -Itest $f; done`. `selma_*_test.rb` are upstream's,
+  `oracle_test.rb` replays recorded results of the native gem, `shortcuts_test.rb` compares the short with the general
+  path, `rewriter_reuse_test.rb` covers reuse, threads and expired objects.
+- Compare with the native gem: `ruby script/compare --seed 1 --count 1000000` (about half a minute). A seed is one case;
+  `--seed N --count 1` repeats it. Differences are printed reduced.
+- Add a recorded case: edit `test/oracle/cases.rb`, then `ruby -W0 script/record`, which needs the native gem.
+- Benchmark: `ruby script/benchmark/run [--seconds N] [INPUT...]`. Fails when the outputs differ.
+- ZJIT counters: `ruby script/benchmark/run --stats [INPUT...]`, which uses the disasm build.
+- Gem: `gem build selma-pure.gemspec`.
 
 ## Rules
 
 - `lib/` is pure Ruby with no runtime dependencies. The files in `test/` named `selma_*_test.rb`, `test/fixtures` and
   `test/benchmark` come from upstream unchanged: never edit them to make them pass.
+- Exceptions inside an engine leave its state undefined; `Rewriter#rewrite` drops the engine then.
 - This is a sanitizer. When speed and matching the oracle conflict, matching wins, and every fast path needs a test
   that compares it with the general path.
 - No caches keyed by the input document, and no code that recognises the benchmark documents.
