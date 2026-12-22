@@ -36,15 +36,15 @@ module Selma
         :long_names, :first_long_id
 
       def initialize(config)
+        # like the native gem, without default values and whatever a subclass of Hash does
+        config = Hash[config]
         @flags = Array.new(Tags::NAMES.size + 1, 0)
         read_elements(config)
         @everywhere = {}
         @allowed = {}
         @protocols = {}
-        attributes = config.fetch(:attributes, nil)
-        protocols = config.fetch(:protocols, nil)
-        read_attributes(attributes) if attributes.is_a?(Hash)
-        read_protocols(protocols) if protocols.is_a?(Hash)
+        read_attributes(Hash[config[:attributes]]) if config[:attributes].is_a?(Hash)
+        read_protocols(Hash[config[:protocols]]) if config[:protocols].is_a?(Hash)
         @escape_tagfilter = config.fetch(:escape_tagfilter, true) ? true : false
         @allow_comments = config.fetch(:allow_comments, false) ? true : false
         @allow_doctype = config.fetch(:allow_doctype, true) ? true : false
@@ -59,7 +59,7 @@ module Selma
       private
 
       def read_elements(config)
-        flag_all(config.fetch(:elements, nil), ALLOW)
+        flag_all(config[:elements], ALLOW)
         if config.key?(:remove_contents)
           case (remove = config[:remove_contents])
           when true then @flags.map! { |flags| flags | REMOVE_CONTENTS }
@@ -69,7 +69,7 @@ module Selma
           else raise ArgumentError, "remove_contents must be `true`, `false`, or an array"
           end
         end
-        flag_all(config.fetch(:whitespace_elements, nil), WRAP_WHITESPACE)
+        flag_all(config[:whitespace_elements], WRAP_WHITESPACE)
       end
 
       # Names are matched as written: anything Selma does not know, including `B`, stands for all unknown elements.
@@ -93,7 +93,7 @@ module Selma
       def read_protocols(protocols)
         protocols.each do |element, attributes|
           element = Coercion.utf8(element).b
-          Coercion.hash(attributes).each do |attribute, list|
+          Hash[Coercion.hash(attributes)].each do |attribute, list|
             attribute = Coercion.utf8(attribute).b
             if list.is_a?(Array)
               raise ArgumentError, "`:all` must be passed outside of an array" if list.include?(:all)
@@ -105,17 +105,22 @@ module Selma
             names = list.flat_map { |name| protocol_names(name) }
             next if names.empty?
 
-            # a value is lowercased before the comparison, so other names never match
-            (@protocols[element] ||= {})[attribute] = Protocols.new(
-              names.include?("all"), names.include?("/"), names.include?("#"), names.grep_v(/[A-Z]/).freeze
-            )
+            # the same name may be there twice, in different encodings
+            given = @protocols[element] ||= {}
+            given[attribute] = given.key?(attribute) ? given[attribute] + names : names
           end
         end
+        @protocols.each_value { |given| given.transform_values! { |names| protocol_list(names) } }
+      end
+
+      def protocol_list(names)
+        # a value is lowercased before the comparison, so other names never match
+        Protocols.new(names.include?("all"), names.include?("/"), names.include?("#"), names.grep_v(/[A-Z]/).freeze)
       end
 
       def protocol_names(name)
         case name
-        when String then [name.b]
+        when String then [name.encode(Encoding::UTF_8, invalid: :replace, undef: :replace).b]
         when :relative then ["#", "/"]
         else []
         end

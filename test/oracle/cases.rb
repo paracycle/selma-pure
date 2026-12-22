@@ -97,6 +97,7 @@ module OracleCases
         "all in a list of protocols" => { protocols: { "a" => { "href" => [:all] } } },
         "a protocol that is no list" => { protocols: { "a" => { "href" => "http" } } },
         "a symbol for an element with protocols" => { protocols: { a: { "href" => ["http"] } } },
+        "protocols in another encoding" => { elements: ["b"], attributes: { "b" => ["x"] }, protocols: { "b" => { "x" => ["x"] }, "b".encode(Encoding::UTF_16LE) => { "x" => [:relative, "1".encode(Encoding::UTF_16LE)] } } },
         "names in another encoding" => { elements: ["b".encode(Encoding::UTF_16LE)], attributes: { "b".encode(Encoding::UTF_16BE) => ["x".encode(Encoding::UTF_16LE)] } },
         "a default value" => Hash.new(["b", "script"]).merge(attributes: { "b" => ["x"] }),
       }

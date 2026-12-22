@@ -48,6 +48,7 @@
 "config: all in a list of protocols": ["error","ArgumentError",null,[]],
 "config: a protocol that is no list": ["error","ArgumentError",null,[]],
 "config: a symbol for an element with protocols": ["error","TypeError",null,[]],
+"config: protocols in another encoding": ["output","<b>b</b> <B>B</B> fp<!DOCTYPE x>","UTF-8",[]],
 "config: names in another encoding": ["output","<b x=\"1\">b</b> <B>B</B> fp<!DOCTYPE x>","UTF-8",[]],
 "config: a default value": ["output","b B fp<!DOCTYPE x>","UTF-8",[]],
 "end of input 0, scanning: <": ["output","x","UTF-8",[]],
