@@ -1,0 +1,47 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Runs lol-html's own test data through this port, compares the results with what the data expects, and then compares this
+# port with the native gem on the same input and on variations of it.
+#
+#   script/conformance [--lol-html DIR] [--html5lib DIR] [--native LIB] [--jobs N] [SUITE...]
+#
+# The data is read from outside this repository. html5lib-tests is a submodule of lol-html; without it, get the commit that
+# lol-html names (`git submodule status`) into a directory of its own.
+
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
+require "optparse"
+require_relative "differential/comparison"
+require_relative "differential/lol_html"
+
+lol_html = File.expand_path("~/src/selma-ref/lol-html")
+html5lib = File.expand_path("~/src/selma-ref/html5lib-tests")
+options = {}
+OptionParser.new do |parser|
+  parser.on("--lol-html DIR") { |value| lol_html = value }
+  parser.on("--html5lib DIR") { |value| html5lib = value }
+  parser.on("--native LIB") { |value| options[:native] = value }
+  parser.on("--jobs N", Integer) { |value| options[:jobs] = value }
+end.parse!
+
+suites = Differential::LolHtml.suites(lol_html, html5lib)
+comparison = Differential::Comparison.new(**options)
+failed = false
+suites.select { |name, _| ARGV.empty? || ARGV.include?(name) }.each do |name, read|
+  cases = read.call
+  verdicts = cases.group_by { |entry| entry.check.call(Differential::Runner.call(entry.test_case)) }
+  puts "#{name}: #{cases.size} cases"
+  verdicts.sort_by { |verdict, _| verdict.is_a?(Symbol) ? 0 : 1 }.each { |verdict, group| puts "  #{verdict.is_a?(Symbol) ? verdict : "nothing to compare, #{verdict}"}: #{group.size}" }
+  verdicts.fetch(:differed, []).first(3).each do |entry|
+    p(entry.test_case)
+    puts "  port: #{Differential::Runner.call(entry.test_case).inspect}"
+  end
+
+  # each input once
+  against_native = cases.map(&:test_case) + cases.map { |entry| entry.test_case[:html] }.uniq.flat_map { |html| Differential::LolHtml.variations(html) }
+  result = comparison.run(0...against_native.size) { |index| against_native[index] }
+  puts "  compared with the native gem: #{result.cases}, #{result.failing.size} differ, #{result.known} in the known way"
+  result.failing.first(3).each { |index| comparison.explain(against_native[index]) }
+  failed ||= verdicts.key?(:differed) || !result.failing.empty?
+end
+exit 1 if failed
