@@ -105,6 +105,8 @@ module Differential
     end
 
     def work(indices, job)
+      # those of the parent have one pipe each
+      @sides = nil
       count = 0
       outputs = 0
       failing = []
