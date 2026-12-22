@@ -604,6 +604,11 @@ module Selma
     # :empty_element for one that wants an end tag where there is none, or nil.
     attr_reader :calling
 
+    # Objects that a handler kept stop working, also when the handler failed.
+    def expire
+      @live = 0
+    end
+
     attr_reader :live, :removed, :self_closing, :chunk_removed, :attribute_count
 
     def element_name

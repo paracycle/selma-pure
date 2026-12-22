@@ -64,12 +64,16 @@ module Selma
         finished = true
       rescue Exception => error # rubocop:disable Lint/RescueException
         finished = true
+        engine.expire
         raise unless engine.calling
 
         raise RuntimeError, handler_failure(engine.calling, error)
       ensure
-        # a handler left with `throw`
-        raise RuntimeError, handler_failure(engine.calling, nil) if !finished && engine.calling
+        unless finished
+          # a handler left with `throw`
+          engine.expire
+          raise RuntimeError, handler_failure(engine.calling, nil) if engine.calling
+        end
       end
       @engines.push(engine)
       output
