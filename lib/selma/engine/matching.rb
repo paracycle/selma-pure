@@ -8,6 +8,10 @@ module Selma
 
     def setup_matching(matcher)
       @matcher = matcher
+      @certain = matcher.certain
+      @possible = matcher.possible
+      # whether what matches depends on other elements
+      @matches_in_context = matcher.combines || matcher.counts_children || matcher.counts_types
       @counts_children = matcher.counts_children
       @counts_types = matcher.counts_types
       # per number of open elements
@@ -29,25 +33,28 @@ module Selma
     end
 
     def match(tag, namespace, name_from)
-      depth = @depth
-      count_child(tag, depth, name_from) if @counts_children || @counts_types
-      matcher = @matcher
-      candidates = matcher.roots | @try_on_children[depth] | @try_on_descendants[depth]
-      certain = candidates & matcher.certain[tag]
-      possible = candidates & matcher.possible[tag]
       @matched_elements = 0
       @matched_text = 0
-      @matched_children = 0
-      @matched_descendants = 0
+      certain = @certain[tag]
+      possible = @possible[tag]
+      if @matches_in_context
+        depth = @depth
+        count_child(tag, depth, name_from) if @counts_children || @counts_types
+        candidates = @matcher.roots | @try_on_children[depth] | @try_on_descendants[depth]
+        certain &= candidates
+        possible &= candidates
+        @matched_children = 0
+        @matched_descendants = 0
+      end
       node = 0
-      while certain != 0
-        accept(node) if certain & 1 != 0
+      while certain > 0
+        accept(node) if certain & 1 == 1
         certain >>= 1
         node += 1
       end
       node = 0
-      while possible != 0
-        accept(node) if possible & 1 != 0 && node_matches?(node, tag, namespace, name_from)
+      while possible > 0
+        accept(node) if possible & 1 == 1 && node_matches?(node, tag, namespace, name_from)
         possible >>= 1
         node += 1
       end
@@ -57,6 +64,8 @@ module Selma
       matcher = @matcher
       @matched_elements |= matcher.element_bits[node]
       @matched_text |= matcher.text_bits[node]
+      return unless @matches_in_context
+
       @matched_children |= matcher.child_nodes[node]
       @matched_descendants |= matcher.descendant_nodes[node]
     end
@@ -83,9 +92,12 @@ module Selma
 
     # Whether lol-html needs the attributes of a tag before it can tell what matches.
     def wants_attributes?(tag, name_from)
-      depth = @depth
-      count_child(tag, depth, name_from) if @counts_children || @counts_types
-      nodes = (@matcher.roots | @try_on_children[depth] | @try_on_descendants[depth]) & @matcher.possible[tag]
+      nodes = @possible[tag]
+      if @matches_in_context
+        depth = @depth
+        count_child(tag, depth, name_from) if @counts_children || @counts_types
+        nodes &= @matcher.roots | @try_on_children[depth] | @try_on_descendants[depth]
+      end
       @matcher.attribute_tests.each_with_index.any? do |tests, node|
         nodes & (1 << node) != 0 && !tests.empty? && tag_matches?(node, tag, name_from)
       end

@@ -10,7 +10,7 @@ module Selma
   # Ruby turns into bignums when there are more nodes or handlers than fit into a Fixnum.
   class Matcher # :nodoc:
     attr_reader :roots, :certain, :possible, :tag_tests, :attribute_tests, :element_bits, :text_bits, :child_nodes,
-      :descendant_nodes, :counts_children, :counts_types
+      :descendant_nodes, :combines, :counts_children, :counts_types
 
     def initialize
       @roots = 0
@@ -20,6 +20,7 @@ module Selma
       @text_bits = []
       @child_nodes = []
       @descendant_nodes = []
+      @combines = false
       @counts_children = false
       @counts_types = false
     end
@@ -30,6 +31,7 @@ module Selma
         parent = nil
         compounds.each do |combinator, tag_tests, attribute_tests|
           node = add_node(tag_tests, attribute_tests)
+          @combines ||= !combinator.nil?
           case combinator
           when :child then @child_nodes[parent] |= 1 << node
           when :descendant then @descendant_nodes[parent] |= 1 << node

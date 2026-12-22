@@ -32,6 +32,15 @@ module Selma
         name.each_byte.inject(0) { |key, byte| (key * 32) + (byte >= 97 ? byte - 91 : byte - 49) }
       end
 
+      def unpack(key)
+        name = +""
+        while key > 0
+          name << (key % 32 >= 6 ? (key % 32) + 91 : (key % 32) + 49)
+          key /= 32
+        end
+        name.reverse
+      end
+
       def slot(key)
         (key ^ (key >> 9) ^ (key >> 16) ^ (key >> 27)) & SLOT_MASK
       end

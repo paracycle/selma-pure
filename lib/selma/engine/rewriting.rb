@@ -130,7 +130,7 @@ module Selma
       match(tag, namespace, lt + 1)
       grow_stack if holds_content && @depth == @stack_capacity
       # once handlers have run, the source names are still those of the stack of open elements
-      open_matching(@depth) if holds_content
+      open_matching(@depth) if holds_content && @matches_in_context
       matched_text = @matched_text
 
       @tag = tag
@@ -139,7 +139,7 @@ module Selma
       @tracked_by = 0
       if @matched_elements == 0 && !@general
         ending = @policy && @emitting ? sanitize_element(tag, lt, pos, holds_content) : END_UNCHANGED
-        track_ancestor(Tags::NAMES[tag] || name_string(lt + 1, @name_end), 0, @handler_count)
+        track_ancestor(tag, nil, 0, @handler_count)
         ending |= tracked_ending if holds_content
       else
         begin_editing(tag, lt)
@@ -174,23 +174,32 @@ module Selma
           call_element_handler(index)
           if @new_name && element_name != name
             @ancestries ||= Array.new(@handler_count) { @ancestry.dup }
-            track_ancestor(name, tracked, index)
+            track_ancestor(Tags.index(name), name, tracked, index)
             tracked = index
           end
         end
         matched >>= 1
         index += 1
       end
-      track_ancestor(element_name, tracked, @handler_count)
+      return track_ancestor(@tag, nil, tracked, @handler_count) if @new_name.nil?
+
+      name = element_name
+      track_ancestor(Tags.index(name), name, tracked, @handler_count)
     end
 
     # Adds the current element to the ancestors of the handlers from *first* up to *last*. Selma leaves out elements it
-    # takes for empty, whatever lol-html thinks of them.
-    def track_ancestor(name, first, last)
-      index = Tags.index(name)
-      return if Tags::FLAGS[index] & Tags::SELF_CLOSING != 0
+    # takes for empty, whatever lol-html thinks of them. *name* is only needed for an UNKNOWN tag, and nil if it is still
+    # the one in the source.
+    def track_ancestor(tag, name, first, last)
+      return if Tags::FLAGS[tag] & Tags::SELF_CLOSING > 0
 
-      ignored = index == Tags::UNKNOWN ? @ignored_by_name.fetch(name, 0) : @ignored_by_tag[index]
+      if tag < Tags::UNKNOWN
+        name = tag
+        ignored = @ignored_by_tag[tag]
+      else
+        ignored = @ignored_by_name.empty? ? 0 : @ignored_by_name.fetch(name || name_string(@tag_from + 1, @name_end), 0)
+        name ||= @name_key > 0 ? -@name_key : name_string(@tag_from + 1, @name_end)
+      end
       if @ancestries.nil?
         @ancestry.push(name, ignored)
         @tracked_by = @all_handlers
@@ -427,11 +436,21 @@ module Selma
         return finish(unfinished_end_tag(tag, lt)) if pos < 0
       end
       tree_end(tag, lt + 2) if @tree_active
-      depth = find_open_element(tag, lt + 2)
-      return pos if depth < 0
+      depth = @depth - 1
+      ending = depth < 0 ? -1 : @open[depth] - (tag * 16)
+      if (ending == END_ANCESTOR || ending == END_UNCHANGED) && tag < Tags::UNKNOWN
+        @open_count[tag] -= 1
+        pop_ancestor if ending == END_ANCESTOR
+        @depth = depth
+        edited = false
+      else
+        depth = find_open_element(tag, lt + 2)
+        return pos if depth < 0
 
-      @tag_from = lt + 1
-      close_edited_elements(depth)
+        @tag_from = lt + 1
+        close_edited_elements(depth)
+        edited = true
+      end
       @text_mask = @active_text[depth]
       @lexing = @text_mask != 0 if @policy.nil?
       if depth <= @removed_at
@@ -439,7 +458,7 @@ module Selma
         @emitting = true
         @mark = lt
       end
-      emit_end_tag(lt, pos) if @emitting
+      emit_end_tag(lt, pos) if edited && @emitting
       pos
     end
 

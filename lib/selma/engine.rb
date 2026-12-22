@@ -191,10 +191,10 @@ module Selma
         count += 1
         lt = @next_lt
         if lt < pos
-          lt = src.byteindex(LT, pos) || len
+          lt = pos < len && src.getbyte(pos) == 60 ? pos : src.byteindex(LT, pos) || len
           @next_lt = lt
         end
-        text(pos, lt) if @text_mask != 0 && lt > pos
+        text(pos, lt) if lt > pos && @text_mask > 0
         if lt >= len - 1
           # see `slash_comment`
           return finish(lt == len && pos == @slash_comment_end && !@lexing ? @slash_comment : lt)
@@ -213,7 +213,7 @@ module Selma
           less_than(lt, lt + 1)
           pos = lt + 1
         end
-        return pos if pos < 0 || @state != Tags::DATA
+        return pos unless pos >= 0 && @state == Tags::DATA
       end
       pos
     end
