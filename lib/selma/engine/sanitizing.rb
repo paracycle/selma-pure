@@ -132,9 +132,10 @@ module Selma
     end
 
     def watched_start_tag(tag, lt)
-      # what follows may read differently once elements around it are gone
+      # What follows may read differently once elements around it are gone. That is not so for an element that goes
+      # with its content.
       @suspicious = true if @emitting && (@tree_active || tag == Tags::SELECT || tag == Tags::FRAMESET ||
-        tag == Tags::SCRIPT_TAG || @actions[tag] == Policy::KEEP && (tag == Tags::SVG || tag == Tags::MATH))
+        @actions[tag] == Policy::KEEP && (tag == Tags::SCRIPT_TAG || tag == Tags::SVG || tag == Tags::MATH))
       namespace = tree_start(tag, lt + 1)
       enter_text(tag) if @text_switch != Tags::DATA
       namespace
@@ -536,7 +537,12 @@ module Selma
 
     # Attributes that need the general treatment: repeated ones, and names other than letters and dashes.
     def sanitize_unusual_attributes(tag, lt, pos)
-      @suspicious = true
+      index = 0
+      while index < @attribute_count
+        # after `x/=y`, the `=y` is an attribute of its own, but not after `x =y`
+        @suspicious = true if @src.getbyte(@name_from[index]) == 61
+        index += 1
+      end
       begin_editing(tag, lt)
       return false unless filter_attributes(tag)
 
