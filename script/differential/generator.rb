@@ -48,6 +48,8 @@ module Differential
     end
 
     def call
+      # few names make many repeated attributes
+      @names = chance(0.2) ? some(ATTRIBUTES, 2..4) : ATTRIBUTES
       sanitizer = chance(0.75) ? config : nil
       handlers = sanitizer && chance(0.4) ? [] : Array.new(@random.rand(1..3)) { handler }
       { html: html, sanitizer: sanitizer, handlers: handlers, memory: chance(0.03) ? memory : nil }
@@ -128,7 +130,7 @@ module Differential
     end
 
     def attribute
-      name = cased(pick(ATTRIBUTES))
+      name = cased(pick(@names))
       return name if chance(0.12)
 
       equals = chance(0.93) ? "=" : pick([" =", "= ", " = "])

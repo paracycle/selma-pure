@@ -38,7 +38,7 @@ module Selma
       @open_count = Array.new(Tags::NAMES.size + 1, 0)
       @open_names = Hash.new(0) # how many are open of each
       @unpacked_names = {}
-      @name_buffer = "".b
+      @buffer = "".b
       @removed_at = -1
       @suspicious = false
       @next_gt = 0
@@ -49,6 +49,7 @@ module Selma
       @reference_end = 0
       @filtered_tags = 0
       @seen_in_tag = Array.new(@policy ? @policy.row_size : 0, 0)
+      @chosen = []
       # nothing to do but look for the elements that Selma removes in its final pass
       @recheck_actions = Array.new(Tags::NAMES.size + 1, Policy::KEEP)
       if @policy
@@ -101,7 +102,7 @@ module Selma
         pos = name_end + 1
       else
         filtered = action == Policy::KEEP && emitting && @pass == SANITIZE
-        pos = filtered ? filter_start_tag(tag, lt) : scan_attributes(name_end, @tree_active || @memory_limit)
+        pos = filtered ? filter_start_tag(tag, lt, false) : scan_attributes(name_end, @tree_active || @memory_limit)
         pos = scan_attributes(name_end, true) if pos == UNUSUAL
         return finish(unfinished_plain_start_tag(tag, lt)) if pos < 0
       end
@@ -133,7 +134,7 @@ module Selma
 
       emptied = tag == Tags::IFRAME && holds_content
       @self_closing = false if emptied
-      @attribute_count = 0 if @pass == REWRITE && @attribute_count > 0 && filter_start_tag(tag, lt) != UNUSUAL
+      @attribute_count = 0 if @pass == REWRITE && @attribute_count > 0 && filter_start_tag(tag, lt, false) != UNUSUAL
       if @attribute_count > 0 && !sanitize_unusual_attributes(tag, lt, pos)
         return remove_start_tag(Policy::REMOVE | Policy::REMOVE_WITH_TEXT, lt, pos, holds_content)
       end
@@ -211,7 +212,7 @@ module Selma
     def name_id(from)
       return @name_key if @name_key > 0
 
-      buffer = @name_buffer
+      buffer = @buffer
       buffer.bytesplice(0, buffer.bytesize, @src, from, @name_end - from)
       buffer.downcase!
       @unpacked_names[buffer] ||= -1 - @unpacked_names.size
@@ -340,7 +341,10 @@ module Selma
     # lol-html writes a tag anew once an attribute was set or removed: with one space before each attribute that is
     # left, and with the values that were set in double quotes. This writes such a tag right away, and takes it back
     # when nothing has changed in the end. *edge* is where the text written so far would end in the input.
-    def filter_start_tag(tag, lt)
+    #
+    # The first of several attributes with one name gets the value of the last, and one forbidden value removes them all.
+    # *repeated* says that `choose_values` has looked for those.
+    def filter_start_tag(tag, lt, repeated)
       return UNUSUAL if tag == Tags::META || tag == Tags::IFRAME
       # whether these leave or enter foreign content depends on their attributes
       return UNUSUAL if @tree_active && (tag == Tags::FONT || tag == Tags::UNKNOWN)
@@ -350,6 +354,10 @@ module Selma
       serial = @filtered_tags += 1
       mark = @mark
       used = @out.bytesize
+      next_amp = @next_amp
+      next_scheme = @next_scheme
+      next_gt = @next_gt
+      next_lt = @next_lt
       pos = edge = @name_end
       changed = false # an attribute was set or removed
       written = false # an attribute is left
@@ -373,11 +381,18 @@ module Selma
         rule = id < 0 ? Policy::FORBIDDEN : @rules[row + id]
         if rule == Policy::FORBIDDEN
           fate = REMOVED
-        else
-          return rewind(mark, used, UNUSUAL) if @seen_in_tag[id] == serial
+        elsif @seen_in_tag[id] == serial
+          unless repeated
+            rewind(mark, used, 0)
+            return UNUSUAL unless choose_values(row, next_amp, next_scheme, next_gt, next_lt)
 
+            search_again_from(next_amp, next_scheme, next_gt, next_lt)
+            return filter_start_tag(tag, lt, true)
+          end
+          fate = @chosen[id * 4] == REMOVED ? REMOVED : UNTOUCHED
+        else
           @seen_in_tag[id] = serial
-          fate = judge_value(@scanned_value_from, @scanned_value_to, id, rule)
+          fate = repeated ? choose_value(id) : judge_value(@scanned_value_from, @scanned_value_to, id, rule)
         end
 
         if fate == REMOVED
@@ -407,6 +422,61 @@ module Selma
         rewind(mark, used, 0)
       end
       from + 1
+    end
+
+    # Finds the value every allowed attribute in the current tag gets. Returns false for a tag that needs the general
+    # treatment, like one with a good value after a forbidden one, which makes lol-html add an attribute.
+    def choose_values(row, next_amp, next_scheme, next_gt, next_lt)
+      search_again_from(next_amp, next_scheme, next_gt, next_lt)
+      src = @src
+      serial = @filtered_tags += 1
+      pos = @name_end
+      while true
+        from = next_attribute(pos)
+        return false if from < 0
+
+        byte = src.getbyte(from)
+        return true if byte == 62
+        return false if byte == 61 || byte == 60 || byte == 0xEF
+
+        pos = scan_after_name(scan_attribute_name(from))
+        return false if pos < 0
+
+        id = attribute_id(from)
+        rule = id < 0 ? Policy::FORBIDDEN : @rules[row + id]
+        next if rule == Policy::FORBIDDEN
+
+        fate = judge_value(@scanned_value_from, @scanned_value_to, id, rule)
+        if @seen_in_tag[id] == serial
+          next if fate == UNTOUCHED
+
+          if @chosen[id * 4] == REMOVED
+            return false unless fate == REMOVED
+          end
+        end
+        @seen_in_tag[id] = serial
+        @chosen[id * 4] = fate
+        @chosen[(id * 4) + 1] = @scanned_value_from
+        @chosen[(id * 4) + 2] = @scanned_value_to
+        @chosen[(id * 4) + 3] = @value_start
+      end
+    end
+
+    # `judge_value` remembers the next `&` and so on, and only ever looks further ahead. To judge a tag again, it needs
+    # what it knew at the start of that tag. Forgetting it all would make a search over the rest of the input.
+    def search_again_from(next_amp, next_scheme, next_gt, next_lt)
+      @next_amp = next_amp
+      @next_scheme = next_scheme
+      @next_gt = next_gt
+      @next_lt = next_lt
+    end
+
+    # Gives the scanned attribute the value found by `choose_values`.
+    def choose_value(id)
+      @scanned_value_from = @chosen[(id * 4) + 1]
+      @scanned_value_to = @chosen[(id * 4) + 2]
+      @value_start = @chosen[(id * 4) + 3]
+      @chosen[id * 4]
     end
 
     # Writes the end of a tag that was changed; *gt* is its `>`.
@@ -531,6 +601,29 @@ module Selma
       end
     end
 
+    def decoded_value_allowed?(from, to, rule)
+      value = decode_value(from, to)
+      return !value.include?(SCHEME) if rule == Policy::ALLOWED
+
+      list = @protocol_lists[rule - Policy::PROTOCOLS]
+      return true if list.any
+
+      index = 0
+      while index < value.bytesize
+        byte = value.getbyte(index)
+        return list.slash if byte == 47
+        return list.hash if byte == 35
+
+        if byte == 58
+          value.bytesplice(index, value.bytesize - index, EMPTY)
+          value.downcase!
+          return list.names.include?(value)
+        end
+        index += 1
+      end
+      false
+    end
+
     def needs_escaping?(from, to, id)
       return !safe_in_href?(from, to) if id == Policy::HREF
 
@@ -604,12 +697,7 @@ module Selma
       from = skip_leading_whitespace(from, to)
       return UNTOUCHED if from >= to
 
-      allowed = if judged_undecoded?(from, to, rule)
-        clean_value_allowed?(from, to, rule)
-      else
-        value = decode_references(@src.byteslice(from, to - from))
-        rule == Policy::ALLOWED ? !value.include?(SCHEME) : protocol_allowed?(@protocol_lists[rule - Policy::PROTOCOLS], value)
-      end
+      allowed = judged_undecoded?(from, to, rule) ? clean_value_allowed?(from, to, rule) : decoded_value_allowed?(from, to, rule)
       return REMOVED unless allowed
 
       @value_start = from

@@ -169,6 +169,27 @@ module Selma
       DECODED_STRING
     end
 
+    # The decoded value, in a buffer that is used again.
+    def decode_value(from, to)
+      src = @src
+      buffer = @buffer
+      buffer.clear
+      while (amp = src.byteindex(AMPERSAND, from)) && amp < to
+        code = decode_reference(amp, to)
+        after = code == NO_REFERENCE ? amp + 1 : @reference_end
+        amp += 1 if code == NO_REFERENCE
+        buffer.bytesplice(buffer.bytesize, 0, src, from, amp - from) if amp > from
+        if code == DECODED_STRING
+          buffer << @reference
+        elsif code >= 0
+          buffer << code
+        end
+        from = after
+      end
+      buffer.bytesplice(buffer.bytesize, 0, src, from, to - from)
+      buffer
+    end
+
     # Whether a value can be judged as it is in the input, because decoding it would not change the verdict.
     def judged_undecoded?(from, to, rule)
       src = @src

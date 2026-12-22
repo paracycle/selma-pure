@@ -32,6 +32,34 @@ class ShortcutsTest < Minitest::Test
     end
   end
 
+  # Attributes are filtered in the input on one path and as a list of strings on the other.
+  def test_attributes
+    names = %w[href HREF class title id style alt data-id @click accept-charset aria-describedby <b <!-- =x é "q -]
+    values = ["", " ", "a", "a&b", "&amp;", "&lt;&gt;&quot;", "&#39;", "&#x3a;//", "&colon;//x", "&copy;", "&nope;", "&amp", "&#0;", "&#99999999;",
+              "http://x/?a=1&amp;b=2", "http&#58;//x", "java&#x09;script:x", " javascript:x", "/a'b", "#é", "a\u3000", "\u3000a", "\u{FEFF}a", "a\"b", "<b>", "://"]
+    spaces = [" ", " ", " ", "  ", "\n", "/", " / "]
+    config = { elements: ["a"], attributes: { "a" => %w[href class title accept-charset é "q] },
+               protocols: { "a" => { "href" => ["http", :relative], "title" => ["javascript"] } } }
+    random = Random.new(1)
+    20_000.times do
+      attributes = Array.new(random.rand(1..5)) do
+        value = values.sample(random: random)
+        written = case random.rand(6)
+        when 0 then ""
+        when 1 then "='#{value}'"
+        when 2 then "=#{value.delete(" ")}"
+        when 3 then " = \"#{value.delete("\"")}\""
+        else "=\"#{value.delete("\"")}\""
+        end
+        spaces.sample(random: random) + names.sample(random: random) + written
+      end
+      html = "<a title=1><a#{attributes.join}#{["", " ", "/", " /"].sample(random: random)}>x</a>"
+      shortcut, general = both_ways({ html: html, sanitizer: random.rand(2) == 0 ? config : :RELAXED, handlers: [] })
+
+      assert_equal(general, shortcut, html)
+    end
+  end
+
   def test_benchmark_documents
     Differential::Generator::DOCUMENTS.each do |path|
       html = File.read(path)[0, 400_000].scrub
