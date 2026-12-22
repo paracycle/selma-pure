@@ -10,7 +10,7 @@ module Selma
   class Rewriter
     # What an Engine needs to know about a rewriter.
     Plan = Struct.new(
-      :policy, :handlers, :callable, :matcher, :ignored_by_tag, :ignored_by_name, :memory_limit, :preallocated, :general
+      :policy, :handlers, :callable, :text_callable, :matcher, :ignored_by_tag, :ignored_by_name, :memory_limit, :preallocated, :general
     )
     private_constant :Plan
 
@@ -142,8 +142,9 @@ module Selma
         end
       end
       callable = handlers.map { |handler| handler.respond_to?(:handle_element) }
+      text_callable = handlers.map { |handler| handler.respond_to?(:handle_text_chunk) }
       Plan.new(
-        sanitizer&.policy, handlers.freeze, callable.freeze, matcher.finish, ignored_by_tag.freeze,
+        sanitizer&.policy, handlers.freeze, callable.freeze, text_callable.freeze, matcher.finish, ignored_by_tag.freeze,
         ignored_by_name.freeze, limit, preallocated, self.class.general_path_only || !limit.nil?
       )
     end

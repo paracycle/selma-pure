@@ -29,6 +29,7 @@ module Selma
       @handler_count = @handlers.size
       @all_handlers = (1 << @handler_count) - 1
       @callable = plan.callable
+      @text_callable = plan.text_callable
       @ignored_by_tag = plan.ignored_by_tag
       @ignored_by_name = plan.ignored_by_name
       @general = plan.general
@@ -113,7 +114,7 @@ module Selma
         @ends_in_equals = false
         pos = name_end + 1
       else
-        pos = scan_attributes(name_end, true)
+        pos = scan_attributes(name_end, @tree_active || @general || @policy || @certain[tag] > 0 || @possible[tag] > 0)
         if pos < 0
           guard_start(tag) unless @lexing
           charge_unfinished_tag(tag, !@lexing && !wants_attributes?(tag, lt + 1)) if @memory_limit
@@ -586,7 +587,12 @@ module Selma
     def call_text_handler(index)
       @calling = :text
       @live = @serial += 1
-      @handlers[index].__send__(:handle_text_chunk, HTML::TextChunk.new(self, @live))
+      chunk = HTML::TextChunk.new(self, @live)
+      if @text_callable[index]
+        @handlers[index].handle_text_chunk(chunk)
+      else
+        @handlers[index].__send__(:handle_text_chunk, chunk)
+      end
       @live = 0
       @calling = nil
     end
