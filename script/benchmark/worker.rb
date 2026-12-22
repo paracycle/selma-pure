@@ -19,9 +19,17 @@ rewriters = {
 clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
 stats = defined?(RubyVM::ZJIT) && RubyVM::ZJIT.enabled? && RubyVM::ZJIT.stats_enabled?
 
-results = Benchmarks::Inputs.all.flat_map do |name, html|
-  next [] unless names.empty? || names.include?(name)
+inputs = Benchmarks::Inputs.all.select { |name, _html| names.empty? || names.include?(name) }
+if stats
+  # ZJIT compiles a method again when input takes a turn it has not seen, so every input has to have been there before
+  2.times do
+    inputs.each_value do |html|
+      rewriters.each_value { |rewriter| (html.bytesize > 1_000_000 ? 30 : 300).times { rewriter.rewrite(html) } }
+    end
+  end
+end
 
+results = inputs.flat_map do |name, html|
   rewriters.map do |job, rewriter|
     # past the compilation thresholds, and long enough to settle
     started = clock.call
