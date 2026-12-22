@@ -170,9 +170,10 @@ module Selma
       return unless @ends_in_equals
 
       # After `<title x=>`, lol-html goes on as if in ordinary data unless it changes its parsing mode at that point,
-      # although the type of the text is that of the element.
+      # although the type of the text is that of the element. It does so for `<noscript x=>` in the final pass as well,
+      # and this does not: what follows is text for browsers.
       @suspicious = true
-      @state = Tags::DATA_AS_OTHER if @pass == RECHECK ? tag == Tags::NOSCRIPT : @lexing
+      @state = Tags::DATA_AS_OTHER if @lexing
     end
 
     # Returns what to do with the end tag.

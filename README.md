@@ -41,12 +41,14 @@ It needs Ruby 3.2 or later, like Selma, and is tested with 3.2, 3.3, 3.4, 4.0 an
 - Where the native gem ends the process, or raises something that cannot be rescued, this port raises an ordinary
   exception: a RuntimeError for using `Element#[]`, `remove_and_keep_content`, `EndTag#tag_name` or one of the methods that
   insert content after the handler has returned, and an EncodingError for a name in a config that is not valid text.
-- In the final pass, which removes disallowed tags that handlers inserted, markup after `<noscript x=>` (a `noscript`
-  whose last attribute has an equals sign and no value) is still sanitized. lol-html may take it for text and let it
-  through: when a handler inserts `<noscript x=><script></script></noscript><script>alert(1)</script>`, the native gem
-  leaves a script that browsers run, whatever the config says.
+- In the final pass, which removes disallowed tags that handlers inserted, `<noscript x=>` (a `noscript` whose last
+  attribute has an equals sign and no value) is treated like `<noscript x=1>`. lol-html loses track of where its text ends:
+  when a handler inserts `<noscript x=><script></script></noscript><script>alert(1)</script>`, the native gem leaves a
+  script that browsers run, whatever the config says.
 - `max_allowed_memory_usage` counts what lol-html would count, not what Ruby uses. The numbers are those of a 64-bit
-  build of lol-html, so a limit stops the same inputs.
+  build of lol-html, so a limit stops the same inputs. Close to the limit, the native gem may accept an input with many
+  elements inside `<svg><desc>` and the like once and refuse it the next time, since lol-html's hash tables are seeded at
+  random. This port always gives the same answer.
 - `Selma::Rewriter`, `Selma::Sanitizer` and `Selma::Selector` are ordinary classes: subclasses work, and their instances
   can be duplicated.
 

@@ -8,10 +8,11 @@ module Differential
   # Answers test cases with the native gem, with this port, and with this port without its shortcuts, and finds the cases
   # on which they differ.
   #
-  # Two differences are known and only counted. The native gem ends the process on a few arguments for which this port raises
-  # an exception. And in the final pass, lol-html takes what follows `<noscript x=>` for text from
-  # the next tag on that makes it change its parsing mode, and then gets confused about where that text ends: after
-  # `<noscript x=><script></script></noscript>` it lets a live `<script>` through. This port goes on looking for tags.
+  # Three differences are known and only counted:
+  # - The native gem ends the process on a few arguments for which this port raises an exception.
+  # - With a memory limit it sometimes accepts and sometimes refuses the same input, because the size of a hash table in
+  #   lol-html depends on a random seed. Then it is enough that one of its answers is that of this port.
+  # - In the final pass, lol-html loses track after `<noscript x=>`, and this port treats it like `<noscript x=1>`.
   class Comparison
     NATIVE = File.expand_path("~/src/selma-ref/native/selma/lib")
     PORT = File.expand_path("../../lib", __dir__)
@@ -124,16 +125,17 @@ module Differential
           outputs += 1 if answers[0][0] == :output
           next if answers.uniq.size == 1
 
-          known?(*answers) ? known += 1 : failing << index
+          known?(cases[index], *answers) ? known += 1 : failing << index
         end
         break if failing.size >= @failures * 20
       end
       [count, outputs, failing, known]
     end
 
-    def known?(native, port, general)
+    def known?(test_case, native, port, general)
       return false unless port == general
       return port[0] == :error if native == [:crash]
+      return Array.new(20) { test_case }.each_slice(4).cycle(20).any? { |same| sides[:native].run(same).include?(port) } if test_case[:memory]
 
       native[0] == :output && native[1].match?(/<noscript[^>]*=\s*>/i)
     end
