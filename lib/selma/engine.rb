@@ -164,6 +164,12 @@ module Selma
       @out << string
     end
 
+    # The same for an ASCII character, which costs a third of that.
+    def write_byte(byte)
+      grow_output(1) if @capacity == 0
+      @out << byte
+    end
+
     # bytesplice reallocates to the exact size when it runs out of room, so room is made here, in larger steps.
     def grow_output(size)
       @capacity = @capacity == 0 ? @len + 64 : @capacity * 2

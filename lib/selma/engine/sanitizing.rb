@@ -403,7 +403,7 @@ module Selma
         unless from == edge + 1 && src.getbyte(edge) == 32
           respaced = true
           copy_until(edge)
-          write(SPACE)
+          write_byte(32)
           @mark = from
         end
         if fate > UNTOUCHED
@@ -496,7 +496,7 @@ module Selma
         return if edge == gt - 2 && @src.getbyte(edge) == 32
 
         copy_until(edge)
-        write(SPACE)
+        write_byte(32)
         @mark = gt - 1
       else
         return if edge == gt - 1
@@ -518,15 +518,21 @@ module Selma
       to = @scanned_value_to
       quoted = plainly_quoted?
       unless quoted
-        copy_until(@scanned_name_to)
-        write(EQUALS_QUOTE)
+        name_to = @scanned_name_to
+        if @src.getbyte(name_to) == 61
+          copy_until(name_to + 1)
+          write_byte(34)
+        else
+          copy_until(name_to)
+          write(EQUALS_QUOTE)
+        end
         @mark = from
       end
       write_escaped(from, to, href) if fate == REWRITTEN
       return if quoted
 
       copy_until(to)
-      write(QUOTE)
+      write_byte(34)
       @mark = @scanned_to
     end
 
@@ -581,12 +587,14 @@ module Selma
       first = src.getbyte(from)
       return judge_unclean_value(from, to, id, rule) if first <= 32 || first >= 128
 
-      amp = @next_amp
-      if amp < from
-        amp = src.byteindex(AMPERSAND, from) || @len
-        @next_amp = amp
+      unless @scanned_plain
+        amp = @next_amp
+        if amp < from
+          amp = src.byteindex(AMPERSAND, from) || @len
+          @next_amp = amp
+        end
+        return judge_unclean_value(from, to, id, rule) if amp < to
       end
-      return judge_unclean_value(from, to, id, rule) if amp < to
       return REMOVED unless clean_value_allowed?(from, to, rule)
 
       @value_start = from
@@ -632,6 +640,7 @@ module Selma
 
     def needs_escaping?(from, to, id)
       return !safe_in_href?(from, to) if id == Policy::HREF
+      return false if @scanned_plain
 
       src = @src
       gt = @next_gt

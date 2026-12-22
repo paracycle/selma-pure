@@ -26,8 +26,7 @@ module Selma
     def setup_rewriting(plan)
       setup_matching(plan.matcher)
       @handlers = plan.handlers
-      @handler_count = @handlers.size
-      @all_handlers = (1 << @handler_count) - 1
+      @all_handlers = (1 << @handlers.size) - 1
       @callable = plan.callable
       @text_callable = plan.text_callable
       @ignored_by_tag = plan.ignored_by_tag
@@ -140,7 +139,7 @@ module Selma
       @tracked_by = 0
       if @matched_elements == 0 && !@general
         ending = @policy && @emitting ? sanitize_element(tag, lt, pos, holds_content) : END_UNCHANGED
-        track_ancestor(tag, nil, 0, @handler_count)
+        track_ancestor(tag, nil, 0, @handlers.size)
         ending |= tracked_ending if holds_content
       else
         begin_editing(tag, lt)
@@ -174,7 +173,7 @@ module Selma
           name = element_name
           call_element_handler(index)
           if @new_name && element_name != name
-            @ancestries ||= Array.new(@handler_count) { @ancestry.dup }
+            @ancestries ||= Array.new(@handlers.size) { @ancestry.dup }
             track_ancestor(Tags.index(name), name, tracked, index)
             tracked = index
           end
@@ -182,10 +181,10 @@ module Selma
         matched >>= 1
         index += 1
       end
-      return track_ancestor(@tag, nil, tracked, @handler_count) if @new_name.nil?
+      return track_ancestor(@tag, nil, tracked, @handlers.size) if @new_name.nil?
 
       name = element_name
-      track_ancestor(Tags.index(name), name, tracked, @handler_count)
+      track_ancestor(Tags.index(name), name, tracked, @handlers.size)
     end
 
     # Adds the current element to the ancestors of the handlers from *first* up to *last*. Selma leaves out elements it

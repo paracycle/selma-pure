@@ -12,8 +12,6 @@ module Selma
       @possible = matcher.possible
       # whether what matches depends on other elements
       @matches_in_context = matcher.combines || matcher.counts_children || matcher.counts_types
-      @counts_children = matcher.counts_children
-      @counts_types = matcher.counts_types
       # per number of open elements
       @try_on_children = [0]
       @try_on_descendants = [0]
@@ -29,7 +27,7 @@ module Selma
 
     def reset_matching
       @child_count[0] = 0
-      @type_counts[0].clear if @counts_types
+      @type_counts[0].clear if @matcher.counts_types
     end
 
     def match(tag, namespace, name_from)
@@ -39,7 +37,7 @@ module Selma
       possible = @possible[tag]
       if @matches_in_context
         depth = @depth
-        count_child(tag, depth, name_from) if @counts_children || @counts_types
+        count_child(tag, depth, name_from) if @matcher.counts_children || @matcher.counts_types
         candidates = @matcher.roots | @try_on_children[depth] | @try_on_descendants[depth]
         certain &= candidates
         possible &= candidates
@@ -72,7 +70,7 @@ module Selma
 
     def count_child(tag, depth, name_from)
       @child_count[depth] += 1
-      return unless @counts_types
+      return unless @matcher.counts_types
 
       type = tag == Tags::UNKNOWN ? name_string(name_from, @name_end) : tag
       counts = @type_counts[depth]
@@ -85,7 +83,7 @@ module Selma
       @try_on_children[depth + 1] = @matched_children
       @try_on_descendants[depth + 1] = @try_on_descendants[depth] | @matched_descendants
       @child_count[depth + 1] = 0
-      return unless @counts_types
+      return unless @matcher.counts_types
 
       @type_counts[depth + 1] ? @type_counts[depth + 1].clear : @type_counts[depth + 1] = {}
     end
@@ -95,7 +93,7 @@ module Selma
       nodes = @possible[tag]
       if @matches_in_context
         depth = @depth
-        count_child(tag, depth, name_from) if @counts_children || @counts_types
+        count_child(tag, depth, name_from) if @matcher.counts_children || @matcher.counts_types
         nodes &= @matcher.roots | @try_on_children[depth] | @try_on_descendants[depth]
       end
       @matcher.attribute_tests.each_with_index.any? do |tests, node|

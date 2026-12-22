@@ -24,6 +24,7 @@ module Selma
       @scanned_value_from = 0
       @scanned_value_to = 0
       @scanned_to = 0
+      @scanned_plain = false # whether the value is known to have no `&`, `<`, `>` and `"`
       # The same for all attributes of the current tag where that is needed, as parallel arrays that are reused.
       @attribute_count = 0
       @name_from = []
@@ -244,6 +245,7 @@ module Selma
         to = src.byteindex(byte == 34 ? DOUBLE_QUOTE : SINGLE_QUOTE, from)
         return -1 unless to
 
+        @scanned_plain = false
         pos = to + 1
         @scanned_to = pos
       elsif byte == 62
@@ -264,12 +266,17 @@ module Selma
     def unquoted_value_end(pos)
       src = @src
       len = src.bytesize
+      plain = true
       while pos < len
         byte = src.getbyte(pos)
-        break if byte <= 62 && (byte == 62 || whitespace?(byte))
+        if byte <= 62
+          break if byte == 62 || whitespace?(byte)
 
+          plain = false if byte == 38 || byte == 60 || byte == 34
+        end
         pos += 1
       end
+      @scanned_plain = plain
       pos
     end
   end
