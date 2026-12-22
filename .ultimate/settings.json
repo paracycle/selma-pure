@@ -1,0 +1,7 @@
+{
+  "lander": {
+    "checks": [
+      { "command": "for f in test/*_test.rb; do $HOME/.rubies/ruby-head/bin/ruby --zjit -W0 -Ilib -Itest $f || exit 1; done", "timeout": 600 }
+    ]
+  }
+}

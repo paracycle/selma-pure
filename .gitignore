@@ -1,0 +1,7 @@
+/pkg/
+/tmp/
+/coverage/
+*.gem
+Gemfile.lock
+.ultimate/*
+!.ultimate/settings.json
