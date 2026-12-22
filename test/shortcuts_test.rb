@@ -60,6 +60,17 @@ class ShortcutsTest < Minitest::Test
     end
   end
 
+  # A search that starts over with every tag takes half a minute here, and otherwise it is less than a tenth of a second.
+  def test_time_grows_with_the_input
+    rewriter = Selma::Rewriter.new(sanitizer: Selma::Sanitizer.new(Selma::Sanitizer::Config::RELAXED))
+    ["<a title=1 title=2>", "<a title='1' title='2'>", "<a title=\"&amp;\">", "<a href=x title=y>", "<x-y></x-z>"].each do |tag|
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      rewriter.rewrite(tag * 80_000)
+
+      assert_operator(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5, tag)
+    end
+  end
+
   def test_benchmark_documents
     Differential::Generator::DOCUMENTS.each do |path|
       html = File.read(path)[0, 400_000].scrub
