@@ -780,11 +780,17 @@ module Selma
       capacity * ATTRIBUTE_SIZE
     end
 
-    # The tag scanner opens an element as soon as its name tells what matches, and what it gives to the lexer is charged as usual.
-    def charge_unfinished_tag(tag, opened)
-      foreign = @namespace != NS_HTML || tag == Tags::SVG || tag == Tags::MATH
+    # The input ended in a start tag. The tag scanner tracks and opens an element as soon as its name tells what matches,
+    # and the lexer keeps attributes. *opened* says whether the name was enough, *lexed* whether the lexer got the tag.
+    def charge_unfinished_tag(tag, name_from, opened, lexed)
+      foreign_root = tag == Tags::SVG || tag == Tags::MATH
+      unless @lexing || foreign_root
+        leave_foreign_content if Tags::FLAGS[tag] & Tags::LEAVES_FOREIGN != 0
+        track_point(tag, name_from) if @namespace == NS_HTML && inside_point? && Tags::FLAGS[tag] & Tags::NOT_ANCESTOR == 0
+      end
+      foreign = @namespace != NS_HTML || foreign_root
       grow_stack if opened && @depth == @stack_capacity && !foreign && Tags::FLAGS[tag] & Tags::VOID == 0
-      charge_attributes
+      charge_attributes if lexed
     end
 
     def charge_leftover(size)

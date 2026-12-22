@@ -77,6 +77,7 @@ module OracleCases
         "NUL and control characters" => [:RELAXED, "a\0<p\0>b</p\0><p title=\"\0\u0001\">c\v\f</p>"],
         "empty" => [:RELAXED, ""],
         "a long value and a long text" => [:RELAXED, "<p title=\"#{"é&" * 300}\">#{"x" * 3000}</p>"],
+        "kept text element with an unfinished end tag" => [FILTERED, "<b><style>a<</style x"],
         "attributes that start with a dash" => [{ elements: ["a"], attributes: { "a" => ["-", "-a", "--b", "a-", "-twelve-long", "-thirteen-lon"] } }, "<a -=1 -A=2 --b=3 a-=4 -twelve-long=5 -thirteen-lon=6 -c=7 --=8>x</a>"],
         "references to a character and a combining one" => [:RELAXED, "<p title=\"&nvlt;&nvgt;&bne;\"><a href=\"&nvlt;\">x</a></p>"],
       }
@@ -171,6 +172,8 @@ module OracleCases
         "enough memory for the open elements" => { html: "<b>" * 9, handlers: [handler(element: "b")], memory: { max_allowed_memory_usage: 2688 } },
         "too little memory for the attributes" => { html: "<b #{"a " * 9}>", handlers: [handler(element: "b")], memory: { max_allowed_memory_usage: 2751 } },
         "too little memory for what is left over" => { html: "<b #{"a" * 2000}", handlers: [handler(element: "b")], memory: { max_allowed_memory_usage: 2000 } },
+        "too little memory for an unfinished tag in an integration point" => { html: "<svg><title><n@ y r", handlers: [handler(text: "a")], memory: { max_allowed_memory_usage: 3139 } },
+        "enough memory for an unfinished tag in an integration point" => { html: "<svg><title><n@ y r", handlers: [handler(text: "a")], memory: { max_allowed_memory_usage: 3140 } },
         "too little memory for the elements in an integration point" => { html: "<svg><desc><abcdefghijklm><klmnopqrstuvw><c></c><x-y></x-y><x-yz><a><b><d><e><f>", sanitizer: {}, handlers: [], memory: { max_allowed_memory_usage: 4271 } },
         "enough memory for the elements in an integration point" => { html: "<svg><desc><abcdefghijklm><klmnopqrstuvw><c></c><x-y></x-y><x-yz><a><b><d><e><f>", sanitizer: {}, handlers: [], memory: { max_allowed_memory_usage: 4272 } },
         "an object kept by a handler that failed" => { html: "<b a=1>", again: ["<p>x</p>"], handlers: [handler(element: "b", steps: [[:keep], [:raise]]), handler(element: "p", steps: [[:with_kept, 0, [:has_attribute?, "a"]], [:with_kept, 0, [:attributes]]])] },

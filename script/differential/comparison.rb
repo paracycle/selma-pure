@@ -135,9 +135,25 @@ module Differential
     def known?(test_case, native, port, general)
       return false unless port == general
       return port[0] == :error if native == [:crash]
-      return Array.new(20) { test_case }.each_slice(4).cycle(20).any? { |same| sides[:native].run(same).include?(port) } if test_case[:memory]
+      return true if test_case[:memory] && Array.new(20) { test_case }.each_slice(4).cycle(20).any? { |same| sides[:native].run(same).include?(port) }
 
-      native[0] == :output && native[1].match?(/<noscript[^>]*=\s*>/i)
+      # a case with several inputs has the results after the first one at the end of the list
+      results = ->(answer) { [answer.take(4), *answer.drop(4)] }
+      lost_track = results.call(native).zip(results.call(port)).all? { |theirs, ours| theirs == ours || [theirs, ours].any? { |answer| answer[0] == :output && answer[1].match?(LOSES_TRACK) } }
+      lost_track || agree_once_mended?(test_case, port)
+    end
+
+    LOSES_TRACK = /(<noscript[^>]*=)\s*>/i
+
+    # Whether the sides agree on the same input with `<noscript x=1>`, and this port's answer is the one it had before.
+    def agree_once_mended?(test_case, port)
+      mend = ->(html) { html.valid_encoding? ? html.gsub(LOSES_TRACK, "\\11>") : html }
+      mended = test_case.merge(html: mend.call(test_case[:html]))
+      mended[:again] = test_case[:again].map(&mend) if test_case[:again]
+      return false if mended == test_case
+
+      ours = sides[:port].run([mended]).first
+      ours == sides[:native].run([mended]).first && mend.call(ours.inspect) == mend.call(port.inspect)
     end
   end
 end

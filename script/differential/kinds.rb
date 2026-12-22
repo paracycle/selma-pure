@@ -268,7 +268,7 @@ module Differential
 
       names = Array.new(@random.rand(1..60)) { |index| pick(["x#{(97 + (index % 26)).chr}#{(97 + (index / 26)).chr}", "a-#{"b" * @random.rand(1..40)}#{index}", pick(TAGS)]) }
       tags = Array.new(@random.rand(1..200)) { chance(0.75) ? "<#{pick(names)}>" : "</#{pick(names)}>" }
-      pick(["<svg><desc>", "<math><mi>", "<svg><title><svg><desc>"]) + tags.join
+      pick(["<svg><desc>", "<math><mi>", "<svg><title><svg><desc>"]) + tags.join + (chance(0.3) ? "<#{pick(names)} a b=\"" : "")
     end
   end
 

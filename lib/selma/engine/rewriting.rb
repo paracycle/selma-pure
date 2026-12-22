@@ -116,7 +116,7 @@ module Selma
         pos = scan_attributes(name_end, @tree_active || @general || @policy || @certain[tag] > 0 || @possible[tag] > 0)
         if pos < 0
           guard_start(tag) unless @lexing
-          charge_unfinished_tag(tag, !@lexing && !wants_attributes?(tag, lt + 1)) if @memory_limit
+          charge_unfinished_tag(tag, lt + 1, !@lexing && !wants_attributes?(tag, lt + 1), true) if @memory_limit
           return finish(lt)
         end
       end

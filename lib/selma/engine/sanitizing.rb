@@ -237,7 +237,11 @@ module Selma
         pos = name_end + 1
       else
         pos = scan_attributes(name_end, false)
-        return finish(unfinished_end_tag(tag, lt)) if pos < 0
+        if pos < 0
+          # like `finish_raw_text`
+          @suspicious = true
+          return finish(unfinished_end_tag(tag, lt))
+        end
       end
       if @tree_active
         @suspicious = true if @emitting
@@ -315,10 +319,9 @@ module Selma
       return lt if @lexing
 
       guard_start(tag)
-      return @len unless rechecks?(tag, Tags::FLAGS[tag] & Tags::LEAVES_FOREIGN != 0 ? NS_HTML : @namespace)
-
-      charge_unfinished_tag(tag, true) if @memory_limit
-      lt
+      lexed = rechecks?(tag, Tags::FLAGS[tag] & Tags::LEAVES_FOREIGN != 0 ? NS_HTML : @namespace)
+      charge_unfinished_tag(tag, lt + 1, true, lexed) if @memory_limit
+      lexed ? lt : @len
     end
 
     # Whether the final pass needs the whole of a start tag, and not only its name.
