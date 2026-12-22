@@ -1,0 +1,72 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Looks for input that takes more than linear time: repeats generated snippets and compares the time for four times as
+# many copies.
+#
+#   script/growth [--seed N] [--count N] [--jobs N]
+#
+# Every seed is one snippet. Prints the ones that take more than seven times as long, and exits with 1 if there are any.
+
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
+require "etc"
+require "optparse"
+require "selma"
+require_relative "differential/generator"
+require_relative "../test/benchmark/selma_config"
+
+options = { seed: 1, count: 2000, jobs: [Etc.nprocessors / 2, 1].max }
+OptionParser.new do |parser|
+  parser.on("--seed N", Integer) { |value| options[:seed] = value }
+  parser.on("--count N", Integer) { |value| options[:count] = value }
+  parser.on("--jobs N", Integer) { |value| options[:jobs] = value }
+end.parse!
+
+sanitizer = -> { Selma::Sanitizer.new(Selma::Sanitizer::Config::RELAXED) }
+handlers = [SelmaConfig::HrefHandler.new, SelmaConfig::SpanHandler.new, SelmaConfig::ImgHandler.new]
+rewriters = {
+  "sanitize" => Selma::Rewriter.new(sanitizer: sanitizer.call),
+  "rewrite" => Selma::Rewriter.new(sanitizer: nil, handlers: handlers),
+  "both" => Selma::Rewriter.new(sanitizer: sanitizer.call, handlers: handlers),
+}
+measure = lambda do |rewriter, html|
+  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  begin
+    rewriter.rewrite(html)
+  rescue RuntimeError
+    # refused as ambiguous
+  end
+  Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+end
+
+seeds = options[:seed]...(options[:seed] + options[:count])
+workers = Array.new(options[:jobs]) do |job|
+  fork do
+    # until ZJIT has compiled most of it, short input looks slow
+    60.times { rewriters.each_value { |rewriter| measure.call(rewriter, "<p title=1 class='&amp;'>x</p>" * 20) } }
+    found = false
+    seeds.step(options[:jobs]).map { |seed| seed + job }.select { |seed| seeds.cover?(seed) }.each do |seed|
+      snippet = Differential::Generator.new(seed).snippet_only
+      next if snippet.empty? || snippet.bytesize > 300
+
+      # what a search that goes too far may be looking for
+      ending = ["", "&", "://", "\">", "</a>"][seed % 5]
+      rewriters.each do |name, rewriter|
+        slow = Array.new(3) do
+          short, long = [2000, 8000].map { |copies| measure.call(rewriter, (snippet * copies) + ending) }
+          break if long < 0.05 || long < short * 7
+
+          [short, long]
+        end
+        next unless slow
+
+        found = true
+        puts format("%s, seed %d: %d ms and %d ms for %p", name, seed, *slow.last.map { |time| time * 1000 }, snippet)
+      end
+    end
+    exit!(found ? 1 : 0)
+  end
+end
+failed = workers.map { |pid| Process.wait2(pid).last }.reject(&:success?)
+puts "seeds #{seeds.min} to #{seeds.max} checked"
+exit 1 unless failed.empty?

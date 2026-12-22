@@ -424,14 +424,23 @@ module Selma
     # Filters the current tag from the start, in two steps.
     #
     # `judge_value` remembers the next `&` and so on, and only ever looks further ahead. To judge a tag again, it needs
-    # what it knew at the start of that tag. This must not make it forget what it finds now: then every such tag would
-    # start a search over the rest of the input. The second step no longer judges.
+    # what it knew at the start of that tag: *next_amp* and so on. Afterwards it gets back what it has found since, or
+    # every such tag would start a search over the rest of the input.
     def filter_repeated(tag, lt, row, next_amp, next_scheme, next_gt, next_lt)
+      found_amp = @next_amp
+      found_scheme = @next_scheme
+      found_gt = @next_gt
+      found_lt = @next_lt
       @next_amp = next_amp
       @next_scheme = next_scheme
       @next_gt = next_gt
       @next_lt = next_lt
-      choose_values(row) ? filter_start_tag(tag, lt, true) : UNUSUAL
+      chosen = choose_values(row)
+      @next_amp = found_amp if found_amp > @next_amp
+      @next_scheme = found_scheme if found_scheme > @next_scheme
+      @next_gt = found_gt if found_gt > @next_gt
+      @next_lt = found_lt if found_lt > @next_lt
+      chosen ? filter_start_tag(tag, lt, true) : UNUSUAL
     end
 
     # Finds the value every allowed attribute in the current tag gets. Returns false for a tag that needs the general
@@ -446,7 +455,7 @@ module Selma
 
         byte = src.getbyte(from)
         return true if byte == 62
-        return false if byte == 61 || byte == 60 || byte == 0xEF
+        return false if byte == 61 || byte == 0xEF || (byte == 60 && src.getbyte(from + 1) == 33)
 
         pos = scan_after_name(scan_attribute_name(from))
         return false if pos < 0

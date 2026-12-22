@@ -55,6 +55,13 @@ module Differential
       { html: html, sanitizer: sanitizer, handlers: handlers, memory: chance(0.03) ? memory : nil }
     end
 
+    # Just some HTML, for script/growth.
+    def snippet_only
+      # what most configs allow, so that something is left to do
+      @names = some(chance(0.5) ? %w[href src class title id <b] : ATTRIBUTES, 1..3)
+      snippet
+    end
+
     private
 
     def chance(probability)
