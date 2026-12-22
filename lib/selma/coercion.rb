@@ -28,7 +28,7 @@ module Selma
 
       # *string* as Rust prints it for debugging, which Selma puts into messages.
       def rust_debug(string)
-        body = string.gsub(/["\\]|[^[:print:]]/) do |character|
+        body = string.gsub(/["\\]|[[\p{C}\p{Z}\p{Grapheme_Extend}]&&[^ ]]/) do |character|
           case character
           when "\"", "\\" then "\\#{character}"
           when "\t" then "\\t"

@@ -41,8 +41,10 @@ module Selma
         @everywhere = {}
         @allowed = {}
         @protocols = {}
-        read_attributes(config[:attributes]) if config[:attributes].is_a?(Hash)
-        read_protocols(config[:protocols]) if config[:protocols].is_a?(Hash)
+        attributes = config.fetch(:attributes, nil)
+        protocols = config.fetch(:protocols, nil)
+        read_attributes(attributes) if attributes.is_a?(Hash)
+        read_protocols(protocols) if protocols.is_a?(Hash)
         @escape_tagfilter = config.fetch(:escape_tagfilter, true) ? true : false
         @allow_comments = config.fetch(:allow_comments, false) ? true : false
         @allow_doctype = config.fetch(:allow_doctype, true) ? true : false
@@ -57,7 +59,7 @@ module Selma
       private
 
       def read_elements(config)
-        flag_all(config[:elements], ALLOW)
+        flag_all(config.fetch(:elements, nil), ALLOW)
         if config.key?(:remove_contents)
           case (remove = config[:remove_contents])
           when true then @flags.map! { |flags| flags | REMOVE_CONTENTS }
@@ -67,14 +69,14 @@ module Selma
           else raise ArgumentError, "remove_contents must be `true`, `false`, or an array"
           end
         end
-        flag_all(config[:whitespace_elements], WRAP_WHITESPACE)
+        flag_all(config.fetch(:whitespace_elements, nil), WRAP_WHITESPACE)
       end
 
       # Names are matched as written: anything Selma does not know, including `B`, stands for all unknown elements.
       def flag_all(names, flag)
         return unless names.is_a?(Array)
 
-        names.each { |name| @flags[Tags.index(name)] |= flag if name.is_a?(String) }
+        names.each { |name| @flags[Tags.index(Coercion.utf8(name))] |= flag if name.is_a?(String) }
       end
 
       def read_attributes(attributes)
@@ -82,7 +84,7 @@ module Selma
           Coercion.array(names).each do |name|
             next unless name.is_a?(String)
 
-            element = element.to_s
+            element = Coercion.utf8(element.to_s)
             (element == "all" ? @everywhere : (@allowed[element.b] ||= {}))[Coercion.utf8(name).b] = true
           end
         end

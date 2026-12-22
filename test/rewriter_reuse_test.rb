@@ -113,6 +113,15 @@ class RewriterReuseTest < Minitest::Test
     end
   end
 
+  # The native gem ends the process here.
+  def test_a_config_with_names_that_are_not_text
+    ["\xFF", "\xC3\xA9".b].each do |name|
+      [{ elements: [name] }, { attributes: { "a" => [name] } }, { attributes: { name => ["a"] } }, { protocols: { name => {} } }].each do |config|
+        assert_raises(EncodingError) { Selma::Sanitizer.new(config) }
+      end
+    end
+  end
+
   # ZJIT needs one layout for all engines. Ruby gives it up beyond 126 instance variables and when they do not fit into
   # the object, and then everything is several times slower.
   def test_engines_have_a_layout_zjit_can_use

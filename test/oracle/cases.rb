@@ -92,6 +92,8 @@ module OracleCases
         "all in a list of protocols" => { protocols: { "a" => { "href" => [:all] } } },
         "a protocol that is no list" => { protocols: { "a" => { "href" => "http" } } },
         "a symbol for an element with protocols" => { protocols: { a: { "href" => ["http"] } } },
+        "names in another encoding" => { elements: ["b".encode(Encoding::UTF_16LE)], attributes: { "b".encode(Encoding::UTF_16BE) => ["x".encode(Encoding::UTF_16LE)] } },
+        "a default value" => Hash.new(["b", "script"]).merge(attributes: { "b" => ["x"] }),
       }
     end
 
@@ -120,7 +122,7 @@ module OracleCases
         "*|a", "|a", "[|href]", " a ", "a ,b", "div  >  a", "[ href = 'http://a/b' i ]", "[href='http://a/b", "a:not(b", "\\0061 ",
         "", " ", ",", "a,", ",a", "a >", "> a", "a + b", "a ~ b", "a > > b", "a[", "a]", "[href=]", "[=a]", "[a b]", "[a=b c]", "[a=b i s]", "[*|a]", "[x|a]", "x|a", "#1", "#", ".", ".1", "a.", "a b:not(c d)",
         ":not()", ":not(a b)", ":hover", "::before", ":before", ":last-child", ":is(a)", ":root", ":empty", ":nth-child()", ":nth-child(a)", ":nth-child(2 of a)", ":nth-child(1.5)", ":nth-child(n + -1)", ":nth-last-child(1)",
-        "a{}", "a;", "a!", "@a", "$", "a(b)", "[a='b\nc']", "[a=\"b\\\nc\"]", "1a", "-a", "--a", "-", "<!--", "url(x)", "a\\\nb", "a\0b", "é\\é",
+        "a{}", "a;", "a!", "@a", "$", "a(b)", "[a='b\nc']", "[a=\"b\\\nc\"]", "1a", "-a", "--a", "-", "<!--", "url(x)", "a\\\nb", "a\0b", "é\\é", "\u00A0\u{FEFF}\u0301\u200Dé\u{1F600}!",
       ]
     end
 
