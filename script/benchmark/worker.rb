@@ -39,7 +39,11 @@ results = Benchmarks::Inputs.all.flat_map do |name, html|
     allocated = (GC.stat(:total_allocated_objects) - before) / 3
     GC.enable
 
-    RubyVM::ZJIT.reset_stats! if stats
+    if stats
+      RubyVM::ZJIT.reset_stats!
+      # the one counter that a reset leaves alone, which would add the warmup to every ratio
+      interpreted = RubyVM::ZJIT.stats[:vm_insn_count]
+    end
     # the best of several rounds, since noise only ever adds time
     best = Array.new(5) do
       started = clock.call
@@ -52,7 +56,12 @@ results = Benchmarks::Inputs.all.flat_map do |name, html|
     end.min
     result = { job: job, input: name, bytes: html.bytesize, seconds: best, allocated: allocated,
                digest: Digest::SHA256.hexdigest(rewriter.rewrite(html)) }
-    result[:stats] = RubyVM::ZJIT.stats if stats
+    if stats
+      counters = RubyVM::ZJIT.stats
+      counters[:vm_insn_count] -= interpreted
+      counters[:ratio_in_zjit] = 100.0 * counters[:zjit_insn_count] / (counters[:zjit_insn_count] + counters[:vm_insn_count])
+      result[:stats] = counters
+    end
     result
   end
 end

@@ -30,7 +30,9 @@ port_lib = File.expand_path("../../lib", __dir__)
 if options[:stats]
   measure.call(port_lib, options[:stats_ruby], "--zjit-stats-quiet").each do |result|
     stats = result[:stats]
-    exits = stats.select { |name, count| name.start_with?("exit_") && count.is_a?(Integer) && count > 0 }
+    # what ZJIT compiled without knowing the types is slow without leaving a trace in the first two numbers
+    slow = /\Aexit_|\Asend_fallback_|\A[gs]etivar_fallback_/
+    exits = stats.select { |name, count| name.match?(slow) && count.is_a?(Integer) && count > 0 }
     puts format("%-8s %-15s ratio_in_zjit %6.2f%%  side exits %d", result[:job], result[:input],
       stats[:ratio_in_zjit] || 0, stats[:side_exit_count] || 0)
     exits.sort_by { |_name, count| -count }.first(5).each { |name, count| puts format("    %10d %s", count, name) }
