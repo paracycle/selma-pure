@@ -103,8 +103,10 @@ module Selma
             names = list.flat_map { |name| protocol_names(name) }
             next if names.empty?
 
-            (@protocols[element] ||= {})[attribute] =
-              Protocols.new(names.include?("all"), names.include?("/"), names.include?("#"), names.freeze)
+            # a value is lowercased before the comparison, so other names never match
+            (@protocols[element] ||= {})[attribute] = Protocols.new(
+              names.include?("all"), names.include?("/"), names.include?("#"), names.grep_v(/[A-Z]/).freeze
+            )
           end
         end
       end

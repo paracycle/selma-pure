@@ -201,7 +201,8 @@ module Selma
         end
 
         byte = src.getbyte(lt + 1)
-        if (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
+        letter = byte | 32
+        if letter >= 97 && letter <= 122
           pos = start_tag(lt)
         elsif byte == 47
           pos = slash(lt)
@@ -237,11 +238,12 @@ module Selma
         end
 
         byte = src.getbyte(lt + 1)
-        if (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
+        letter = byte | 32
+        if letter >= 97 && letter <= 122
           pos = plain_start_tag(lt)
         elsif byte == 47
-          byte = lt + 2 < len ? src.getbyte(lt + 2) : 0
-          pos = byte >= 97 && byte <= 122 ? plain_end_tag(lt) : slash(lt)
+          letter = lt + 2 < len ? src.getbyte(lt + 2) | 32 : 0
+          pos = letter >= 97 && letter <= 122 ? plain_end_tag(lt) : slash(lt)
         elsif byte == 33
           pos = comment?(lt) ? comment(lt, lt + 4) : markup_declaration(lt)
         elsif byte == 63
@@ -261,7 +263,7 @@ module Selma
       return finish(lt) if pos >= @len
 
       byte = @src.getbyte(pos)
-      if (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
+      if letter?(byte)
         @pass == REWRITE ? end_tag(lt) : plain_end_tag(lt)
       elsif byte == 62
         @text_open = false
@@ -417,7 +419,8 @@ module Selma
     end
 
     def letter?(byte)
-      (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
+      letter = byte | 32
+      letter >= 97 && letter <= 122
     end
 
     def cdata(pos)
@@ -479,12 +482,13 @@ module Selma
     # ends too early to tell, and otherwise the offset up to which the characters were taken for a tag name.
     def text_end_tag(lt)
       src = @src
-      len = @len
+      len = src.bytesize
       from = lt + 2
       pos = from
       while pos < len
         byte = src.getbyte(pos)
-        break unless (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
+        letter = byte | 32
+        break unless letter >= 97 && letter <= 122
 
         pos += 1
       end
@@ -503,11 +507,13 @@ module Selma
       size = name.bytesize
       return false unless to - from == size
 
+      src = @src
+      src.bytesize
       index = 0
       while index < size
-        byte = @src.getbyte(from + index)
-        byte += 32 if byte >= 65 && byte <= 90
-        return false if byte != name.getbyte(index)
+        byte = src.getbyte(from + index)
+        expected = name.getbyte(index)
+        return false unless byte == expected || (byte | 32 == expected && expected >= 97 && expected <= 122)
 
         index += 1
       end

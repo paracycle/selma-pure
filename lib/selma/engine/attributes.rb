@@ -49,8 +49,9 @@ module Selma
       key = 0
       while pos < limit
         byte = src.getbyte(pos)
-        if byte >= 97 && byte <= 122
-          key = (key * 32) + byte - 91
+        letter = byte | 32 # in lowercase, and no other character becomes a letter this way
+        if letter >= 97 && letter <= 122
+          key = (key * 32) + letter - 91
         elsif byte == 62 || byte == 32
           @name_end = pos
           # `tag_index`, which is too long for ZJIT to inline
@@ -61,8 +62,6 @@ module Selma
           return Tags::UNKNOWN
         elsif byte >= 49 && byte <= 54
           key = (key * 32) + byte - 49
-        elsif byte >= 65 && byte <= 90
-          key = (key * 32) + byte - 59
         else
           break
         end
@@ -192,14 +191,13 @@ module Selma
       key = 0
       while pos < limit
         byte = src.getbyte(pos)
-        if byte >= 97 && byte <= 122
-          key = (key * 32) + byte - 96
+        letter = byte | 32
+        if letter >= 97 && letter <= 122
+          key = (key * 32) + letter - 96
         elsif byte == 61
           break
         elsif byte == 45
           key = (key * 32) + 27
-        elsif byte >= 65 && byte <= 90
-          key = (key * 32) + byte - 64
         else
           break
         end
