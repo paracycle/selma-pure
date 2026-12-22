@@ -10,8 +10,7 @@ Gem::Specification.new do |spec|
   spec.description = "A pure Ruby port of the Selma gem and of the part of lol-html it uses, with the same API and output."
   spec.licenses = ["MIT", "BSD-3-Clause"]
 
-  # String#bytesplice with a range of its source
-  spec.required_ruby_version = ">= 3.3"
+  spec.required_ruby_version = ">= 3.2"
 
   spec.files = ["LICENSE.txt", "README.md"] + Dir.glob("lib/**/*.rb", base: __dir__)
   spec.require_paths = ["lib"]

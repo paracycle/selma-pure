@@ -2,6 +2,9 @@
 
 require "selma/tags"
 require "selma/matcher"
+require "selma/ruby_3_2" if RUBY_VERSION < "3.3"
+
+using Selma::SourceRange if RUBY_VERSION < "3.3"
 
 module Selma
   # One pass over an HTML string: a port of the part of lol-html that Selma uses, as a single forward scan.

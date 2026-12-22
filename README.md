@@ -34,7 +34,7 @@ Selma::Rewriter.new(sanitizer: nil, handlers: [Links.new]).rewrite(%(<p>:tada: <
 [Selma's README](https://github.com/gjtorikian/selma#readme) describes configs, selectors and handlers. Build a rewriter
 once and reuse it: building it does the work that does not depend on the input. It can be shared between threads.
 
-It needs Ruby 3.3 or later. Only Ruby 4.1 (ruby-head) is tested.
+It needs Ruby 3.2 or later, like Selma, and is tested with 3.2, 3.3, 3.4, 4.0 and ruby-head. It is tuned for ruby-head.
 
 ## Differences from the native gem
 

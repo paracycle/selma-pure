@@ -2,6 +2,8 @@
 
 require "selma/sanitizer/policy"
 
+using Selma::SourceRange if RUBY_VERSION < "3.3"
+
 module Selma
   class Engine
     # Sanitizing without handlers, and the final pass: the short way through a tag. Rewriting has the general one.

@@ -2,6 +2,8 @@
 
 require "selma/entities"
 
+using Selma::SourceRange if RUBY_VERSION < "3.3"
+
 module Selma
   class Engine
     # Decoding and encoding of attribute values and inserted content, on binary strings that hold UTF-8.
