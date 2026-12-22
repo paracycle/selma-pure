@@ -9,6 +9,8 @@ same behaviour as the native gem, throughput competitive with it under ZJIT on R
 - `~/src/selma-ref/native/selma`: the native gem built for ruby-head, our **oracle** (`-I ~/src/selma-ref/native/selma/lib`).
   It is linked against that lol-html commit, which has two GHSA namespace fixes no release has yet.
   Rebuild: `. ~/src/selma-ref/native/env.sh && cd ~/src/selma-ref/native/selma/build && make`.
+- `~/src/selma-ref/html5lib-tests`: html5lib's tests at the commit lol-html names; its submodule is not checked out.
+- `~/src/selma-ref/rubies`: Ruby 3.2, 3.3 and 3.4 (`mise/installs/ruby`) and a gem home for every version (`gems`).
 - `~/nokogiri-pure/docs/ZJIT_PLAYBOOK.md`: ZJIT lessons from the sibling port. Check a claim before relying on it.
 - `~/src/ruby/zjit/src`: ZJIT itself, the same commit as both Ruby builds.
 
@@ -46,10 +48,15 @@ differently from the input has to set it; `test/shortcuts_test.rb` and `script/c
 With `ruby` standing for `~/.rubies/ruby-head/bin/ruby`:
 
 - All tests: `for f in test/*_test.rb; do ruby --zjit -W0 -Ilib -Itest $f; done`. `selma_*_test.rb` are upstream's,
-  `oracle_test.rb` replays recorded results of the native gem, `shortcuts_test.rb` compares the short with the general
-  path, `rewriter_reuse_test.rb` covers reuse, threads, frozen configs and expired objects.
+  `oracle_test.rb` replays recorded results of the native gem, `final_pass_test.rb` covers where this port differs on
+  purpose, `shortcuts_test.rb` compares the short with the general path and looks at how time grows, and
+  `rewriter_reuse_test.rb` covers reuse, threads, frozen configs and expired objects.
 - Compare with the native gem: `ruby script/compare --seed 1 --count 1000000` (about half a minute). A seed is one case;
-  `--seed N --count 1` repeats it. Differences are printed reduced.
+  `--seed N --count 1` repeats it. Differences are printed reduced. `--kind documents`, `encodings`, `selectors`, `objects`
+  or `memory` looks elsewhere than the default; a million cases take 10 to 25 seconds, of `encodings` ten times that.
+- lol-html's own test data: `ruby --zjit -W0 script/conformance` (half a minute).
+- Another Ruby version: `GEM_HOME=... GEM_PATH=... RUBY -Ilib -Itest FILE` with minitest 5, minitest-focus,
+  minitest-spec-context, amazing_print and gemojione in that gem home. Never install them into the system Ruby.
 - Add a recorded case: edit `test/oracle/cases.rb`, then `ruby -W0 script/record`, which needs the native gem.
 - Benchmark: `ruby script/benchmark/run [--seconds N] [INPUT...]`. Fails when the outputs differ.
 - ZJIT counters: `ruby script/benchmark/run --stats [INPUT...]`, which uses the disasm build. `docs/PERFORMANCE.md` has the

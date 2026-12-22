@@ -145,6 +145,8 @@ engine has 124 now: to add one, take one away.
 - `judge_value` remembers where the next `&`, `>`, `<` and `://` are, and searches again only behind them. When something
   has to look back, it must restore those *and* put back what was found, or the time gets quadratic. `script/growth`
   looks for that.
+- An unchanged tag is written and taken back when only its spacing is odd. What was pending before it stays written then,
+  or every such tag would copy all of the document before it.
 - `out << 34` appends a byte in 9 ns, and `out << "\""` takes 25.
 - Input that stays is copied in one piece, up to the next change.
 
