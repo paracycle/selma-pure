@@ -12,10 +12,7 @@ module Selma
           return value if value.valid_encoding?
         elsif value.ascii_only?
           return value.dup.force_encoding(Encoding::UTF_8)
-        elsif encoding == Encoding::US_ASCII
-          value = value.dup.force_encoding(Encoding::UTF_8)
-          return value if value.valid_encoding?
-        else
+        elsif encoding != Encoding::US_ASCII
           return transcode(value)
         end
         raise EncodingError, "invalid byte sequence in UTF-8"
@@ -27,6 +24,21 @@ module Selma
 
       def hash(value)
         Hash.try_convert(value) || raise(TypeError, "no implicit conversion of #{value.class} into Hash")
+      end
+
+      # *string* as Rust prints it for debugging, which Selma puts into messages.
+      def rust_debug(string)
+        body = string.gsub(/["\\]|[^[:print:]]/) do |character|
+          case character
+          when "\"", "\\" then "\\#{character}"
+          when "\t" then "\\t"
+          when "\r" then "\\r"
+          when "\n" then "\\n"
+          when "\0" then "\\0"
+          else format("\\u{%x}", character.ord)
+          end
+        end
+        "\"#{body}\""
       end
 
       private

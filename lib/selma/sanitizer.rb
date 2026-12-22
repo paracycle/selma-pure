@@ -18,5 +18,9 @@ module Selma
       @policy = Policy.new(@config)
     end
 
+    def inspect
+      Kernel.instance_method(:to_s).bind_call(self)
+    end
+
   end
 end

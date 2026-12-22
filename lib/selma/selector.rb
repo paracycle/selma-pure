@@ -26,12 +26,16 @@ module Selma
       @ignored_names = ignored
     end
 
+    def inspect
+      Kernel.instance_method(:to_s).bind_call(self)
+    end
+
     private
 
     def parse(css, option)
       css && CSS.parse(css)
     rescue CSS::Invalid
-      raise ArgumentError, "Could not parse `#{option}` (`#{css.inspect}`) as valid CSS"
+      raise ArgumentError, "Could not parse `#{option}` (`#{Coercion.rust_debug(css)}`) as valid CSS"
     end
   end
 end

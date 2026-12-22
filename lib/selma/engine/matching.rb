@@ -86,7 +86,26 @@ module Selma
       @type_counts[depth + 1] ? @type_counts[depth + 1].clear : @type_counts[depth + 1] = {}
     end
 
+    # Whether lol-html needs the attributes of a tag before it can tell what matches.
+    def wants_attributes?(tag, name_from)
+      depth = @depth
+      count_child(tag, depth, name_from) if @counts_children || @counts_types
+      nodes = (@roots | @try_on_children[depth] | @try_on_descendants[depth]) & @possible[tag]
+      @attribute_tests.each_with_index.any? do |tests, node|
+        nodes & (1 << node) != 0 && !tests.empty? && tag_matches?(node, tag, name_from)
+      end
+    end
+
     def node_matches?(node, tag, namespace, name_from)
+      return false unless tag_matches?(node, tag, name_from)
+
+      @attribute_tests[node].each do |test|
+        return false if attribute_holds?(test, namespace) == test[0]
+      end
+      true
+    end
+
+    def tag_matches?(node, tag, name_from)
       @tag_tests[node].each do |negated, kind, first, second|
         holds = case kind
         when :name
@@ -96,9 +115,6 @@ module Selma
         else kind == :any
         end
         return false if holds == negated
-      end
-      @attribute_tests[node].each do |test|
-        return false if attribute_holds?(test, namespace) == test[0]
       end
       true
     end

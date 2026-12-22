@@ -120,11 +120,15 @@ module Selma
           end
         else
           pos = scan_attribute(pos, count)
-          return pos if pos < 0
+          if pos < 0
+            @attribute_count = count
+            return pos
+          end
 
           count += 1
         end
       end
+      @attribute_count = count
       -1
     end
 

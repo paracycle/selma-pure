@@ -35,6 +35,9 @@ module Selma
       @text_tag = Tags::UNKNOWN
       @points = []
       @last_points = {}
+      @point_capacity = 0
+      @point_table = 0
+      @point_literals = 0
     end
 
     def reset_tree
@@ -47,6 +50,7 @@ module Selma
       @templates = 0
       @points.clear
       @last_points.clear
+      @point_capacity = 0
     end
 
     # Applies the scanned start tag. Returns the namespace of its element and leaves the text mode it switches to in
@@ -170,11 +174,11 @@ module Selma
     end
 
     def open_point(name, depth)
-      charge_point(name)
       last = @points.last
       index = @points.size
       opener = last.nil? || last.depth != depth
       names = (@last_points[depth] ||= {})
+      charge_point(name, names.key?(name)) if @memory_limit
       special = opener || Tags::SPECIAL.key?(name) ? index : last.special
       boundary = opener || Tags::SCOPE_BOUNDARY.key?(name) ? index : last.boundary
       @points << Point.new(name, depth, names[name], special, boundary)
@@ -253,15 +257,47 @@ module Selma
     POINTS_SIZE = 144
     POINT_SIZE = 56
 
-    # An estimate: lol-html also charges for the hash table over the names, whose growth depends on its history.
-    def charge_point(name)
-      return unless @memory_limit
+    LITERAL_NAMES_SIZE = 128
 
-      size = @points.size
-      charge(POINTS_SIZE) if size == 0 && @last_points.empty?
-      charge((size == 0 ? 8 : size) * POINT_SIZE) if size == 0 || (size >= 8 && size & (size - 1) == 0)
-      charge(24)
-      charge(name.bytesize) unless Tags::INDEX.key?(name)
+    # Like lol-html, this counts the capacity of the list, of the hash table over the names and of the buffer for names
+    # that do not fit its name hash. None of them ever shrinks.
+    def charge_point(name, known)
+      if @point_capacity == 0
+        charge(POINTS_SIZE)
+        @point_table = 0
+        @point_literals = 0
+      end
+      if !known && @last_points.sum { |_depth, names| names.size } >= table_limit(@point_table)
+        before = table_size(@point_table)
+        @point_table = @point_table == 0 ? 4 : @point_table * 2
+        charge(table_size(@point_table) - before)
+      end
+      unless packs?(name)
+        size = @points.sum { |point| packs?(point.name) ? 0 : point.name.bytesize } + name.bytesize
+        while size > @point_literals
+          added = @point_literals == 0 ? LITERAL_NAMES_SIZE : @point_literals
+          charge(added)
+          @point_literals += added
+        end
+      end
+      return if @points.size < @point_capacity
+
+      added = @point_capacity == 0 ? FIRST_CAPACITY : @point_capacity
+      charge(added * POINT_SIZE)
+      @point_capacity += added
+    end
+
+    # Buckets of a hash table that is at most 7/8 full, and its size with 24 bytes per entry.
+    def table_limit(buckets)
+      buckets < 8 ? [buckets - 1, 0].max : buckets / 8 * 7
+    end
+
+    def table_size(buckets)
+      buckets == 0 ? 0 : (buckets * 25) + 16
+    end
+
+    def packs?(name)
+      Tags::INDEX.key?(name) || (name.bytesize <= Tags::PACKED_NAME_LIMIT && name.match?(/\A[a-z1-6]+\z/n))
     end
   end
 end

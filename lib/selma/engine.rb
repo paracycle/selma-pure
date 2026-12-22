@@ -63,6 +63,8 @@ module Selma
       @state = Tags::DATA
       @text_type = Tags::DATA
       @next_lt = -1
+      @slash_comment = 0
+      @slash_comment_end = -1
       setup_attributes
       setup_tree
       setup_sanitizing
@@ -114,6 +116,7 @@ module Selma
       @state = Tags::DATA
       @text_type = Tags::DATA
       @next_lt = -1
+      @slash_comment_end = -1
       reset_attributes
       reset_tree
       reset_sanitizing
@@ -192,7 +195,10 @@ module Selma
           @next_lt = lt
         end
         text(pos, lt) if @text_mask != 0 && lt > pos
-        return finish(lt) if lt >= len - 1
+        if lt >= len - 1
+          # see `slash_comment`
+          return finish(lt == len && pos == @slash_comment_end && !@lexing ? @slash_comment : lt)
+        end
 
         byte = src.getbyte(lt + 1)
         if (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
@@ -224,8 +230,19 @@ module Selma
         @text_open = false
         pos + 1
       else
-        bogus_comment(lt, pos)
+        slash_comment(lt, pos)
       end
+    end
+
+    # `</ x>`. The tag scanner goes on taking this for an open tag until the next `<`, and drops everything after it when
+    # the input ends first.
+    def slash_comment(lt, pos)
+      pos = bogus_comment(lt, pos)
+      return finish(lt) if pos < 0
+
+      @suspicious = true if @emitting
+      @slash_comment = lt
+      @slash_comment_end = pos
     end
 
     # A piece of text that starts with `<`.
@@ -395,16 +412,22 @@ module Selma
           @next_lt = lt
         end
         text(pos, lt) if @text_mask != 0 && lt > pos
-        return finish(lt) if lt >= len - 1
+        return finish_raw_text(lt) if lt >= len - 1
 
         pos = lt + 1
         if src.getbyte(pos) == 47
           pos = text_end_tag(lt)
-          return finish(lt) if pos < 0
+          return finish_raw_text(lt) if pos < 0
           return leave_text(lt) if pos == lt
         end
         less_than(lt, pos)
       end
+    end
+
+    def finish_raw_text(consumed)
+      # the output may now end in a `<` that was text only because of what came after it
+      @suspicious = true if @state == Tags::RAWTEXT
+      finish(consumed)
     end
 
     # Looks for the end tag of the text element at the `</` at *lt*. Returns *lt* when it is there, -1 when the input
@@ -672,13 +695,21 @@ module Selma
       @stack_capacity += added
     end
 
-    # The attribute list of a tag exists until the tag is done.
-    def attribute_charge(count)
-      return 0 if count == 0
+    # Charges for the attribute list of the tag just scanned and returns its size.
+    def charge_attributes
+      return 0 if @attribute_count == 0
 
       capacity = FIRST_CAPACITY
-      capacity *= 2 while capacity < count
+      capacity *= 2 while capacity < @attribute_count
+      charge(capacity * ATTRIBUTE_SIZE)
       capacity * ATTRIBUTE_SIZE
+    end
+
+    # The tag scanner opens an element as soon as its name tells what matches, and what it gives to the lexer is charged as usual.
+    def charge_unfinished_tag(tag, opened)
+      foreign = @namespace != NS_HTML || tag == Tags::SVG || tag == Tags::MATH
+      grow_stack if opened && @depth == @stack_capacity && !foreign && Tags::FLAGS[tag] & Tags::VOID == 0
+      charge_attributes
     end
 
     def charge_leftover(size)

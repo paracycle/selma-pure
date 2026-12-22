@@ -117,16 +117,18 @@ module Selma
         pos = scan_attributes(name_end)
         if pos < 0
           guard_start(tag) unless @lexing
+          charge_unfinished_tag(tag, !@lexing && !wants_attributes?(tag, lt + 1)) if @memory_limit
           return finish(lt)
         end
       end
-      charged = @memory_limit ? attribute_charge(@attribute_count) : 0
-      charge(charged)
 
+      # the attribute list exists until the tag is done
+      charged = @memory_limit ? charge_attributes : 0
       known = Tags::FLAGS[tag]
       namespace = @tree_active || known & Tags::WATCHED != 0 ? tree_start(tag, lt + 1) : NS_HTML
       holds_content = namespace == NS_HTML ? known & Tags::VOID == 0 : !@self_closing
       match(tag, namespace, lt + 1)
+      grow_stack if holds_content && @depth == @stack_capacity
       # once handlers have run, the source names are still those of the stack of open elements
       open_matching(@depth) if holds_content
       matched_text = @matched_text
@@ -213,7 +215,10 @@ module Selma
       handler = @handlers[index]
       @calling = :element
       if handler.respond_to?(:on_end_tag, true)
-        raise RuntimeError, "#{element_name} can't have content" unless @holds_content
+        unless @holds_content
+          @calling = :empty_element
+          raise RuntimeError, "#{element_name} can't have content"
+        end
 
         @end_handlers |= 1 << index
       end
@@ -531,7 +536,8 @@ module Selma
 
     # ---- for HTML::Element, HTML::EndTag and HTML::TextChunk -------------------------------------------------------
 
-    # What a handler was called for when an exception got out of it: :element, :text, :end_tag or nil.
+    # What a handler was called for when an exception got out of it: :element, :text, :end_tag,
+    # :empty_element for one that wants an end tag where there is none, or nil.
     attr_reader :calling
 
     attr_reader :live, :removed, :self_closing, :chunk_removed, :attribute_count

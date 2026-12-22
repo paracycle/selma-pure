@@ -77,13 +77,14 @@ module Selma
     # ---- tags ------------------------------------------------------------------------------------------------------
 
     def plain_start_tag(lt)
+      tag = scan_tag_name(lt + 1)
+      name_end = @name_end
+      return finish(lt) if name_end < 0
+
       if @state != Tags::DATA
         @state = Tags::DATA
         @text_type = Tags::DATA
       end
-      tag = scan_tag_name(lt + 1)
-      name_end = @name_end
-      return finish(lt) if name_end < 0
 
       if @src.getbyte(name_end) == 62
         @attribute_count = 0
@@ -96,6 +97,7 @@ module Selma
       end
 
       known = Tags::FLAGS[tag]
+      namespace = NS_HTML
       if @tree_active || known & Tags::WATCHED != 0
         namespace = watched_start_tag(tag, lt)
         holds_content = namespace == NS_HTML ? known & Tags::VOID == 0 : !@self_closing
@@ -105,6 +107,7 @@ module Selma
 
       end_action = @emitting ? sanitize_element(tag, lt, pos, holds_content) : END_UNCHANGED
       open_element(tag, lt, end_action) if holds_content
+      @memory_used -= charge_attributes if @memory_limit && @pass == RECHECK && rechecks?(tag, namespace)
       pos
     end
 
@@ -284,9 +287,15 @@ module Selma
       return lt if @lexing
 
       guard_start(tag)
-      return lt if tag == Tags::SVG || tag == Tags::MATH || Tags::FLAGS[tag] & Tags::ESCAPEWORTHY != 0
+      return @len unless rechecks?(tag, Tags::FLAGS[tag] & Tags::LEAVES_FOREIGN != 0 ? NS_HTML : @namespace)
 
-      @namespace == NS_HTML || Tags::FLAGS[tag] & Tags::LEAVES_FOREIGN != 0 ? @len : lt
+      charge_unfinished_tag(tag, true) if @memory_limit
+      lt
+    end
+
+    # Whether the final pass needs the whole of a start tag, and not only its name.
+    def rechecks?(tag, namespace)
+      namespace != NS_HTML || tag == Tags::SVG || tag == Tags::MATH || Tags::FLAGS[tag] & Tags::ESCAPEWORTHY != 0
     end
 
     def unfinished_end_tag(tag, lt)

@@ -152,12 +152,12 @@ module Selma
     # The message lol-html's error has by the time Selma raises it.
     def handler_failure(calling, error)
       failure = error ? "Exception(#{error.inspect})" : "Jump(Throw)"
-      message = if calling == :end_tag
-        error ? error.message : "Throw"
-      else
-        "RuntimeError: Error(#{failure})"
+      message = case calling
+      when :end_tag then error ? error.message : "Throw"
+      when :empty_element then "RuntimeError: #{error.message}"
+      else "RuntimeError: Error(#{failure})"
       end
-      "ContentHandlerError(#{message.inspect})"
+      "ContentHandlerError(#{Coercion.rust_debug(message.dup.force_encoding(Encoding::UTF_8).scrub)})"
     end
   end
 end
