@@ -51,7 +51,9 @@ module Selma
           key = (key * 32) + byte - 91
         elsif byte == 62 || byte == 32
           @name_end = pos
-          return tag_index(key)
+          # `tag_index`, which is too long for ZJIT to inline
+          entry = Tags::ENTRIES[(key ^ (key >> 9) ^ (key >> 16) ^ (key >> 27)) & Tags::SLOT_MASK]
+          return entry >> 8 == key ? entry & 255 : Tags::UNKNOWN
         elsif byte >= 49 && byte <= 54
           key = (key * 32) + byte - 49
         elsif byte >= 65 && byte <= 90

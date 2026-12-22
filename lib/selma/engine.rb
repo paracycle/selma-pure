@@ -240,7 +240,8 @@ module Selma
         if (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
           pos = plain_start_tag(lt)
         elsif byte == 47
-          pos = slash(lt)
+          byte = lt + 2 < len ? src.getbyte(lt + 2) : 0
+          pos = byte >= 97 && byte <= 122 ? plain_end_tag(lt) : slash(lt)
         elsif byte == 33
           pos = markup_declaration(lt)
         elsif byte == 63
