@@ -370,17 +370,17 @@ module Selma
 
       while true
         from = next_attribute(pos)
-        return rewind(mark, used, -1) if from < 0
+        return rewind(mark, used, lt, -1) if from < 0
 
         byte = src.getbyte(from)
         break if byte == 62
         # `=` cannot be removed, `<!--` removes the element, and a byte order mark is not seen
         if byte == 61 || byte == 0xEF || (byte == 60 && src.getbyte(from + 1) == 33)
-          return rewind(mark, used, UNUSUAL)
+          return rewind(mark, used, lt, UNUSUAL)
         end
 
         pos = scan_after_name(scan_attribute_name(from))
-        return rewind(mark, used, -1) if pos < 0
+        return rewind(mark, used, lt, -1) if pos < 0
 
         id = attribute_id(from)
         rule = id < 0 ? Policy::FORBIDDEN : @rules[row + id]
@@ -388,7 +388,7 @@ module Selma
           fate = REMOVED
         elsif @seen_in_tag[id] == serial
           unless repeated
-            rewind(mark, used, 0)
+            rewind(mark, used, lt, 0)
             return filter_repeated(tag, lt, row, next_amp, next_scheme, next_gt, next_lt)
           end
           fate = @chosen[id * 4] == REMOVED ? REMOVED : UNTOUCHED
@@ -421,7 +421,7 @@ module Selma
       if changed
         finish_filtered_tag(edge, from, written)
       elsif respaced
-        rewind(mark, used, 0)
+        rewind(mark, used, lt, 0)
       end
       from + 1
     end
@@ -544,11 +544,16 @@ module Selma
       @mark = @scanned_to
     end
 
-    # Takes back what was written since @mark was *mark* and @out had the size *used*.
-    def rewind(mark, used, result)
-      @mark = mark
+    # Takes back what was written of the tag at *lt* since @mark was *mark* and @out had the size *used*. The input before
+    # the tag stays written, or many such tags in a row would copy all of it again and again.
+    def rewind(mark, used, lt, result)
       written = @out.bytesize - used
-      @out.bytesplice(used, written, EMPTY) if written > 0
+      if written > 0
+        kept = lt - mark
+        @out.bytesplice(used + kept, written - kept, EMPTY)
+        mark = lt
+      end
+      @mark = mark
       result
     end
 
@@ -723,7 +728,13 @@ module Selma
       from = skip_leading_whitespace(from, to)
       return UNTOUCHED if from >= to
 
-      allowed = judged_undecoded?(from, to, rule) ? clean_value_allowed?(from, to, rule) : decoded_value_allowed?(from, to, rule)
+      amp = @next_amp
+      if amp < from
+        # without this, every such value in a document with no `&` would search the rest of it
+        amp = @src.byteindex(AMPERSAND, from) || @len
+        @next_amp = amp
+      end
+      allowed = amp >= to || judged_undecoded?(from, to, rule) ? clean_value_allowed?(from, to, rule) : decoded_value_allowed?(from, to, rule)
       return REMOVED unless allowed
 
       @value_start = from

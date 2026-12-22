@@ -64,6 +64,7 @@ workers = Array.new(options[:jobs]) do |job|
         puts format("%s, seed %d: %d ms and %d ms for %p", name, seed, *slow.last.map { |time| time * 1000 }, snippet)
       end
     end
+    $stdout.flush
     exit!(found ? 1 : 0)
   end
 end
