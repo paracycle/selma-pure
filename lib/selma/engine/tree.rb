@@ -39,12 +39,13 @@ module Selma
     end
 
     def reset_tree
+      # an unfinished tag at the end of the last input sets the guard and nothing else
+      @guard = UNGUARDED
       return unless @tree_active || !@last_points.empty?
 
       @tree_active = false
       @namespace = NS_HTML
       @namespaces.clear << NS_HTML
-      @guard = UNGUARDED
       @templates = 0
       @points.clear
       @last_points.clear
