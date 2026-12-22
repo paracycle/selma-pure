@@ -33,8 +33,7 @@ module Selma
 
     def setup_sanitizing
       @depth = 0
-      @open_tag = []
-      @open_end = []
+      @open = [] # tag * 16 + what the element does to its end tag
       @open_name = []
       @open_count = Array.new(Tags::NAMES.size + 1, 0)
       @open_names = {}
@@ -194,8 +193,7 @@ module Selma
     def open_element(tag, lt, end_action)
       depth = @depth
       grow_stack if depth == @stack_capacity
-      @open_tag[depth] = tag
-      @open_end[depth] = end_action
+      @open[depth] = (tag * 16) + end_action
       @open_count[tag] += 1
       remember_name(depth, lt + 1) if tag == Tags::UNKNOWN
       @depth = depth + 1
@@ -228,8 +226,8 @@ module Selma
       end
 
       depth = @depth - 1
-      if depth >= 0 && @open_tag[depth] == tag && tag < Tags::UNKNOWN
-        end_action = @open_end[depth]
+      end_action = depth < 0 ? -1 : @open[depth] - (tag * 16)
+      if end_action >= 0 && end_action < 16 && tag < Tags::UNKNOWN
         @open_count[tag] -= 1
       else
         depth = find_open_element(tag, lt + 2)
@@ -261,12 +259,12 @@ module Selma
         return -1 unless @open_names.key?(name)
 
         depth = @depth - 1
-        depth -= 1 until @open_tag[depth] == Tags::UNKNOWN && @open_name[depth] == name
+        depth -= 1 until @open[depth] >> 4 == Tags::UNKNOWN && @open_name[depth] == name
       else
         return -1 if @open_count[tag] == 0
 
         depth = @depth - 1
-        depth -= 1 while @open_tag[depth] != tag
+        depth -= 1 until @open[depth] >> 4 == tag
       end
       depth
     end
@@ -278,14 +276,15 @@ module Selma
       index = @depth - 1
       while index >= depth
         forget_element(index)
-        end_action = @open_end[index] if @open_end[index] != END_UNCHANGED
+        own = @open[index] & 15
+        end_action = own unless own == END_UNCHANGED
         index -= 1
       end
       end_action
     end
 
     def forget_element(index)
-      tag = @open_tag[index]
+      tag = @open[index] >> 4
       @open_count[tag] -= 1
       return unless tag == Tags::UNKNOWN
 
@@ -320,7 +319,7 @@ module Selma
       return @len if depth < 0
       return lt if depth <= @removed_at
 
-      depth.upto(@depth - 1) { |index| return lt if @open_end[index] != END_UNCHANGED }
+      depth.upto(@depth - 1) { |index| return lt if @open[index] & 15 != END_UNCHANGED }
       @len
     end
 

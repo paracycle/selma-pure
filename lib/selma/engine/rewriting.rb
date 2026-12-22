@@ -452,7 +452,7 @@ module Selma
       index = @depth - 1
       while index >= depth
         forget_element(index)
-        ending = @open_end[index]
+        ending = @open[index] & 15
         if ending & END_REMOVED_WITH_SPACE != 0
           @end_before = nil
           @end_removed = true
