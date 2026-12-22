@@ -47,7 +47,8 @@ module Selma
       @certain = Array.new(Tags::NAMES.size + 1, 0)
       @possible = Array.new(Tags::NAMES.size + 1, 0)
       @tag_tests.each_with_index do |tests, node|
-        @certain.each_index do |tag|
+        named = tests.find { |negated, kind| kind == :name && !negated }
+        (named ? [named[3]] : @certain.each_index).each do |tag|
           verdict = judge(tests, tag)
           next if verdict == :no
 

@@ -46,7 +46,7 @@ module Selma
         @escape_tagfilter = config.fetch(:escape_tagfilter, true) ? true : false
         @allow_comments = config.fetch(:allow_comments, false) ? true : false
         @allow_doctype = config.fetch(:allow_doctype, true) ? true : false
-        @actions = @flags.each_with_index.map { |flags, tag| action(flags, tag) }
+        @actions = Array.new(@flags.size) { |tag| action(@flags[tag], tag) }
         pack_rules
       end
 
@@ -136,30 +136,36 @@ module Selma
         # a name with an uppercase letter is never found, because attribute names are lowercased first
         @long_names = others.grep_v(/[A-Z]/)
         @first_long_id = packable.size
-        names = packable + @long_names
-        @row_size = names.size
+        ids = (packable + @long_names).each_with_index.to_h
+        @row_size = ids.size
         @protocol_lists = []
         @rows = Array.new(Tags::NAMES.size + 1, 0)
         @custom_rows = {}
-        @rules = row(nil, names)
+        everywhere = Array.new(@row_size, FORBIDDEN)
+        ids.each { |name, id| everywhere[id] = ALLOWED if @everywhere.key?(name) }
+        @rules = everywhere.dup
         (@allowed.keys | @protocols.keys).each do |element|
           offset = @rules.size
-          @rules.concat(row(element, names))
+          @rules.concat(row(element, ids, everywhere))
           tag = Tags.index(element)
           tag == Tags::UNKNOWN ? @custom_rows[Tags.key(element)] = offset : @rows[tag] = offset
         end
       end
 
-      def row(element, names)
-        allowed = @allowed[element]
-        protocols = @protocols[element]
-        names.map do |name|
-          next FORBIDDEN unless @everywhere.key?(name) || allowed&.key?(name)
-          next ALLOWED unless (list = protocols && protocols[name])
-
-          @protocol_lists << list
-          PROTOCOLS + @protocol_lists.size - 1
+      def row(element, ids, everywhere)
+        row = everywhere.dup
+        @allowed[element]&.each_key do |name|
+          id = ids[name]
+          row[id] = ALLOWED if id
         end
+        @protocols[element]&.each do |name, list|
+          id = ids[name]
+          next if id.nil? || row[id] == FORBIDDEN
+
+          row[id] = PROTOCOLS + @protocol_lists.size
+          @protocol_lists << list
+        end
+        row
       end
 
       def build_keys(names)
@@ -169,7 +175,13 @@ module Selma
         @keys = Array.new(size, 0)
         @key_ids = Array.new(size, 0)
         names.each_with_index do |name, id|
-          key = name.each_byte.inject(0) { |sum, byte| (sum * 32) + (byte == 45 ? 27 : byte - 96) }
+          key = 0
+          index = 0
+          while index < name.bytesize
+            byte = name.getbyte(index)
+            key = (key * 32) + (byte == 45 ? 27 : byte - 96)
+            index += 1
+          end
           slot = (key ^ (key >> 7) ^ (key >> 17)) & @key_mask
           slot = (slot + 1) & @key_mask while @keys[slot] != 0
           @keys[slot] = key

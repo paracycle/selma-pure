@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "json"
+require "objspace"
 
 # A rewriter keeps engines for reuse. None of that may show.
 class RewriterReuseTest < Minitest::Test
@@ -86,6 +88,46 @@ class RewriterReuseTest < Minitest::Test
     rewriter = Selma::Rewriter.new(sanitizer: nil, handlers: [Handler.new { throw(:out) }])
 
     catch(:out) { assert_raises(RuntimeError) { rewriter.rewrite("<p>x</p>") } }
+  end
+
+  def test_a_frozen_config_is_compiled_once
+    config = Selma::Sanitizer::Config.freeze_config({ elements: ["a"] })
+    policy = Selma::Sanitizer.new(config).policy
+
+    assert_same(policy, Selma::Sanitizer.new(config).policy)
+    assert_equal([policy], Array.new(4) { Thread.new { Selma::Sanitizer.new(config).policy } }.map(&:value).uniq)
+    100.times { |index| Selma::Sanitizer.new(Ractor.make_shareable({ elements: ["b", index.to_s] })) }
+
+    assert_equal("<a>x</a>", Selma::Rewriter.new(sanitizer: Selma::Sanitizer.new(config)).rewrite("<a><b>x</b></a>"))
+  end
+
+  def test_a_config_that_can_change_is_compiled_every_time
+    elements = ["a"]
+    [{ elements: elements }, { elements: elements }.freeze].each do |config|
+      elements.replace(["a"])
+
+      assert_equal("<a>x</a>", Selma::Rewriter.new(sanitizer: Selma::Sanitizer.new(config)).rewrite("<a><b>x</b></a>"))
+      elements << "b"
+
+      assert_equal("<a><b>x</b></a>", Selma::Rewriter.new(sanitizer: Selma::Sanitizer.new(config)).rewrite("<a><b>x</b></a>"))
+    end
+  end
+
+  # ZJIT needs one layout for all engines. Ruby gives it up beyond 126 instance variables and when they do not fit into
+  # the object, and then everything is several times slower.
+  def test_engines_have_a_layout_zjit_can_use
+    skip("older Rubies have smaller objects") if RUBY_VERSION < "4.1"
+
+    engines = [{ sanitizer: sanitizer }, { sanitizer: nil, handlers: [Handler.new {}] }].map do |options|
+      rewriter = Selma::Rewriter.new(**options)
+      rewriter.rewrite("<p>x</p>")
+      rewriter.instance_variable_get(:@engines).first
+    end
+    dumps = engines.map { |engine| JSON.parse(ObjectSpace.dump(engine)) }
+
+    assert_operator(engines.first.instance_variables.size, :<=, 126)
+    assert_equal(1, dumps.map { |dump| dump["shape_id"] }.uniq.size)
+    assert(dumps.all? { |dump| dump["embedded"] })
   end
 
   def test_the_input_is_left_alone
