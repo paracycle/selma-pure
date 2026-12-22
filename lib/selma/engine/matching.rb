@@ -99,24 +99,37 @@ module Selma
     def node_matches?(node, tag, namespace, name_from)
       return false unless tag_matches?(node, tag, name_from)
 
-      @attribute_tests[node].each do |test|
+      tests = @attribute_tests[node]
+      index = 0
+      while index < tests.size
+        test = tests[index]
         return false if attribute_holds?(test, namespace) == test[0]
+
+        index += 1
       end
       true
     end
 
     def tag_matches?(node, tag, name_from)
-      @tag_tests[node].each do |negated, kind, first, second|
-        holds = case kind
-        when :name
-          tag == second && (tag != Tags::UNKNOWN || same_name?(name_from, @name_end, first))
-        when :nth_child then nth?(@child_count[@depth], first, second)
-        when :nth_of_type then nth?(@type_count, first, second)
-        else kind == :any
-        end
-        return false if holds == negated
+      tests = @tag_tests[node]
+      index = 0
+      while index < tests.size
+        test = tests[index]
+        return false if tag_test_holds?(test, tag, name_from) == test[0]
+
+        index += 1
       end
       true
+    end
+
+    def tag_test_holds?(test, tag, name_from)
+      case test[1]
+      when :name then tag == test[3] && (tag != Tags::UNKNOWN || same_name?(name_from, @name_end, test[2]))
+      when :nth_child then nth?(@child_count[@depth], test[2], test[3])
+      when :nth_of_type then nth?(@type_count, test[2], test[3])
+      when :any then true
+      else false
+      end
     end
 
     # Whether *index* is step * n + offset for some n >= 0, in 32-bit arithmetic.

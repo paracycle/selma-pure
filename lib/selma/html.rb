@@ -32,12 +32,13 @@ module Selma
         raise FREED unless live?
       end
 
-      def content_for(text, as)
+      # What *text* looks like in the output.
+      def encoded(text, as)
         text = Coercion.utf8(text)
         raise TypeError, "no implicit conversion of #{as.class} into Symbol" unless as.is_a?(Symbol)
         raise "unknown symbol `#{as.name.inspect}`" unless as == :text || as == :html
 
-        [text, @engine.encode_content(text, as == :text)]
+        @engine.encode_content(text, as == :text)
       end
 
       def utf8(string)

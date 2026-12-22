@@ -6,7 +6,7 @@ module Selma
     class TextChunk < Unit
       def to_s
         require_live("to_s")
-        utf8(@engine.chunk_text.dup)
+        utf8(@engine.chunk_text)
       end
       alias_method :content, :to_s
 
@@ -23,19 +23,20 @@ module Selma
 
       def before(text, as:)
         require_live!
-        @engine.insert_before_chunk(content_for(text, as)[1])
+        @engine.insert_before_chunk(encoded(text, as))
         to_s
       end
 
       def after(text, as:)
         require_live!
-        @engine.insert_after_chunk(content_for(text, as)[1])
+        @engine.insert_after_chunk(encoded(text, as))
         to_s
       end
 
       def replace(text, as:)
         require_live!
-        text, inserted = content_for(text, as)
+        inserted = encoded(text, as)
+        text = Coercion.utf8(text)
         @engine.replace_chunk(inserted, text.b)
         text.dup
       end

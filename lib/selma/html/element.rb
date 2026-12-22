@@ -31,7 +31,7 @@ module Selma
         name = Coercion.utf8(name)
         require_live!
         index = @engine.find_attribute(name.b)
-        index < 0 ? nil : utf8(@engine.attribute_value(index).dup)
+        index < 0 ? nil : utf8(@engine.attribute_value(index))
       end
 
       def []=(name, value)
@@ -63,7 +63,7 @@ module Selma
 
         index = 0
         while index < @engine.attribute_count
-          attributes[utf8(@engine.attribute_name(index))] = utf8(@engine.attribute_value(index).dup)
+          attributes[utf8(@engine.attribute_name(index))] = utf8(@engine.attribute_value(index))
           index += 1
         end
         attributes
@@ -137,7 +137,7 @@ module Selma
 
       def insert(operation, text, as)
         require_live!
-        @engine.public_send(operation, content_for(text, as)[1])
+        @engine.public_send(operation, encoded(text, as))
         nil
       end
     end
