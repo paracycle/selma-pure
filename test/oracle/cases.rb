@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "samples"
+
 # Cases whose results are recorded from the native gem by script/record, so the suite does not need it.
 # They are in the form script/differential/runner.rb takes.
 module OracleCases
@@ -29,6 +31,7 @@ module OracleCases
       end
       handling.each { |name, test_case| cases["handlers: #{name}"] = { sanitizer: nil }.merge(test_case) }
       encodings.each { |name, html| cases["encoding: #{name}"] = { html: html, sanitizer: :RELAXED, handlers: [] } }
+      SAMPLES.each_with_index { |test_case, index| cases["sample #{index}: #{test_case[:html][0, 40]}"] = test_case }
       cases
     end
 
@@ -74,6 +77,7 @@ module OracleCases
         "NUL and control characters" => [:RELAXED, "a\0<p\0>b</p\0><p title=\"\0\u0001\">c\v\f</p>"],
         "empty" => [:RELAXED, ""],
         "a long value and a long text" => [:RELAXED, "<p title=\"#{"é&" * 300}\">#{"x" * 3000}</p>"],
+        "references to a character and a combining one" => [:RELAXED, "<p title=\"&nvlt;&nvgt;&bne;\"><a href=\"&nvlt;\">x</a></p>"],
       }
     end
 

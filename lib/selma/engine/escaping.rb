@@ -238,7 +238,7 @@ module Selma
           after = @reference_end
           if code == DECODED_STRING
             copy_until(pos)
-            href ? @reference.each_byte { |decoded| write(HREF_BYTES[decoded]) } : write(@reference)
+            href ? @reference.each_byte { |decoded| write(HREF_BYTES[decoded]) } : write(escape_value(@reference))
             @mark = pos = after
             next
           end
