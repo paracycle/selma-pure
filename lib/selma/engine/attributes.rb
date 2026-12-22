@@ -109,7 +109,7 @@ module Selma
           @attribute_count = count
           return from + 1
         end
-        pos = scan_attribute(from)
+        pos = scan_after_name(attribute_name_end(from + 1))
         break if pos < 0
 
         record_attribute(count, from) if record
@@ -133,13 +133,17 @@ module Selma
       len = src.bytesize
       while pos < len
         byte = src.getbyte(pos)
-        if byte == 47
+        return pos if byte >= 62
+
+        if byte == 32
+          pos += 1
+        elsif byte == 47
           pos += 1
           if pos < len && src.getbyte(pos) == 62
             @self_closing = true
             return pos
           end
-        elsif byte == 32 || whitespace?(byte)
+        elsif whitespace?(byte)
           pos += 1
         else
           return pos
@@ -148,17 +152,16 @@ module Selma
       -1
     end
 
-    # Scans one attribute. Returns the offset after it, or -1 when the input ends inside it.
-    def scan_attribute(pos)
+    # Scans the rest of an attribute whose name ends at *pos*. Returns the offset after it, or -1 when the input ends
+    # inside it.
+    def scan_after_name(pos)
       src = @src
       len = src.bytesize
-      pos = scan_attribute_name(pos)
       return -1 if pos >= len
 
       @scanned_name_to = pos
       @scanned_to = pos
-      byte = src.getbyte(pos)
-      return scan_value(pos + 1) if byte == 61
+      return scan_value(pos + 1) if src.getbyte(pos) == 61
 
       pos = skip_whitespace(pos)
       return -1 if pos >= len
@@ -209,7 +212,7 @@ module Selma
       len = src.bytesize
       while pos < len
         byte = src.getbyte(pos)
-        break if byte == 61 || byte == 62 || byte == 32 || byte == 47 || whitespace?(byte)
+        break if byte <= 62 && (byte >= 61 || byte == 32 || byte == 47 || whitespace?(byte))
 
         pos += 1
       end
@@ -223,7 +226,7 @@ module Selma
       return -1 if pos >= len
 
       byte = src.getbyte(pos)
-      if whitespace?(byte)
+      if byte <= 32 && whitespace?(byte)
         pos = skip_whitespace(pos)
         return -1 if pos >= len
 

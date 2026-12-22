@@ -356,7 +356,7 @@ module Selma
         # `=` cannot be removed, `<!--` removes the element, and a byte order mark is not seen
         return rewind(mark, used, UNUSUAL) if byte == 61 || byte == 60 || byte == 0xEF
 
-        pos = scan_attribute(from)
+        pos = scan_after_name(scan_attribute_name(from))
         return rewind(mark, used, -1) if pos < 0
 
         id = attribute_id(from)
