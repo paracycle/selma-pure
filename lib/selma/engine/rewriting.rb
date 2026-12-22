@@ -48,7 +48,6 @@ module Selma
       @tag = Tags::UNKNOWN
       @tag_from = 0
       @holds_content = false
-      @edited = false # the arrays below are set up
       @new_name = nil
       @added_name = []
       @set_value = []
@@ -114,7 +113,7 @@ module Selma
         @ends_in_equals = false
         pos = name_end + 1
       else
-        pos = scan_attributes(name_end)
+        pos = scan_attributes(name_end, true)
         if pos < 0
           guard_start(tag) unless @lexing
           charge_unfinished_tag(tag, !@lexing && !wants_attributes?(tag, lt + 1)) if @memory_limit
@@ -424,7 +423,7 @@ module Selma
       if @src.getbyte(name_end) == 62
         pos = name_end + 1
       else
-        pos = scan_attributes(name_end)
+        pos = scan_attributes(name_end, false)
         return finish(unfinished_end_tag(tag, lt)) if pos < 0
       end
       tree_end(tag, lt + 2) if @tree_active

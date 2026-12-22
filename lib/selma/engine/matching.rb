@@ -7,15 +7,7 @@ module Selma
     private
 
     def setup_matching(matcher)
-      @roots = matcher.roots
-      @certain = matcher.certain
-      @possible = matcher.possible
-      @tag_tests = matcher.tag_tests
-      @attribute_tests = matcher.attribute_tests
-      @element_bits = matcher.element_bits
-      @text_bits = matcher.text_bits
-      @child_nodes = matcher.child_nodes
-      @descendant_nodes = matcher.descendant_nodes
+      @matcher = matcher
       @counts_children = matcher.counts_children
       @counts_types = matcher.counts_types
       # per number of open elements
@@ -23,6 +15,7 @@ module Selma
       @try_on_descendants = [0]
       @child_count = [0]
       @type_counts = [{}]
+      @type_count = 0
       # what the current tag matched
       @matched_elements = 0
       @matched_text = 0
@@ -38,9 +31,10 @@ module Selma
     def match(tag, namespace, name_from)
       depth = @depth
       count_child(tag, depth, name_from) if @counts_children || @counts_types
-      candidates = @roots | @try_on_children[depth] | @try_on_descendants[depth]
-      certain = candidates & @certain[tag]
-      possible = candidates & @possible[tag]
+      matcher = @matcher
+      candidates = matcher.roots | @try_on_children[depth] | @try_on_descendants[depth]
+      certain = candidates & matcher.certain[tag]
+      possible = candidates & matcher.possible[tag]
       @matched_elements = 0
       @matched_text = 0
       @matched_children = 0
@@ -60,10 +54,11 @@ module Selma
     end
 
     def accept(node)
-      @matched_elements |= @element_bits[node]
-      @matched_text |= @text_bits[node]
-      @matched_children |= @child_nodes[node]
-      @matched_descendants |= @descendant_nodes[node]
+      matcher = @matcher
+      @matched_elements |= matcher.element_bits[node]
+      @matched_text |= matcher.text_bits[node]
+      @matched_children |= matcher.child_nodes[node]
+      @matched_descendants |= matcher.descendant_nodes[node]
     end
 
     def count_child(tag, depth, name_from)
@@ -90,8 +85,8 @@ module Selma
     def wants_attributes?(tag, name_from)
       depth = @depth
       count_child(tag, depth, name_from) if @counts_children || @counts_types
-      nodes = (@roots | @try_on_children[depth] | @try_on_descendants[depth]) & @possible[tag]
-      @attribute_tests.each_with_index.any? do |tests, node|
+      nodes = (@matcher.roots | @try_on_children[depth] | @try_on_descendants[depth]) & @matcher.possible[tag]
+      @matcher.attribute_tests.each_with_index.any? do |tests, node|
         nodes & (1 << node) != 0 && !tests.empty? && tag_matches?(node, tag, name_from)
       end
     end
@@ -99,7 +94,7 @@ module Selma
     def node_matches?(node, tag, namespace, name_from)
       return false unless tag_matches?(node, tag, name_from)
 
-      tests = @attribute_tests[node]
+      tests = @matcher.attribute_tests[node]
       index = 0
       while index < tests.size
         test = tests[index]
@@ -111,7 +106,7 @@ module Selma
     end
 
     def tag_matches?(node, tag, name_from)
-      tests = @tag_tests[node]
+      tests = @matcher.tag_tests[node]
       index = 0
       while index < tests.size
         test = tests[index]

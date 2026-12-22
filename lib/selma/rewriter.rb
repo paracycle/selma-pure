@@ -158,5 +158,9 @@ module Selma
       end
       "ContentHandlerError(#{Coercion.rust_debug(message.dup.force_encoding(Encoding::UTF_8).scrub)})"
     end
+
+    # Ruby makes room in an object for as many instance variables as earlier objects of its class had. After this one,
+    # every engine has them inside the object and the same shape, which ZJIT's code depends on.
+    new(sanitizer: Sanitizer.new({})).rewrite("")
   end
 end

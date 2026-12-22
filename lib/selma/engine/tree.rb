@@ -35,9 +35,7 @@ module Selma
       @text_tag = Tags::UNKNOWN
       @points = []
       @last_points = {}
-      @point_capacity = 0
-      @point_table = 0
-      @point_literals = 0
+      @point_memory = PointMemory.new(0, 0, 0)
     end
 
     def reset_tree
@@ -50,7 +48,7 @@ module Selma
       @templates = 0
       @points.clear
       @last_points.clear
-      @point_capacity = 0
+      @point_memory.capacity = 0
     end
 
     # Applies the scanned start tag. Returns the namespace of its element and leaves the text mode it switches to in
@@ -259,33 +257,37 @@ module Selma
 
     LITERAL_NAMES_SIZE = 128
 
+    # What lol-html has allocated for the points.
+    PointMemory = Struct.new(:capacity, :table, :literals)
+
     # Like lol-html, this counts the capacity of the list, of the hash table over the names and of the buffer for names
     # that do not fit its name hash. None of them ever shrinks.
     def charge_point(name, known)
-      if @point_capacity == 0
+      memory = @point_memory
+      if memory.capacity == 0
         charge(POINTS_SIZE)
-        @point_table = 0
-        @point_literals = 0
+        memory.table = 0
+        memory.literals = 0
       end
-      if @last_points.sum { |_depth, names| names.size } >= table_limit(@point_table)
-        before = table_size(@point_table)
-        @point_table = @point_table == 0 ? 4 : @point_table * 2
+      if @last_points.sum { |_depth, names| names.size } >= table_limit(memory.table)
+        before = table_size(memory.table)
+        memory.table = memory.table == 0 ? 4 : memory.table * 2
         # the table also makes room when it updates an entry, and then lol-html does not notice
-        charge(table_size(@point_table) - before) unless known
+        charge(table_size(memory.table) - before) unless known
       end
       unless packs?(name)
         size = @points.sum { |point| packs?(point.name) ? 0 : point.name.bytesize } + name.bytesize
-        while size > @point_literals
-          added = @point_literals == 0 ? LITERAL_NAMES_SIZE : @point_literals
+        while size > memory.literals
+          added = memory.literals == 0 ? LITERAL_NAMES_SIZE : memory.literals
           charge(added)
-          @point_literals += added
+          memory.literals += added
         end
       end
-      return if @points.size < @point_capacity
+      return if @points.size < memory.capacity
 
-      added = @point_capacity == 0 ? FIRST_CAPACITY : @point_capacity
+      added = memory.capacity == 0 ? FIRST_CAPACITY : memory.capacity
       charge(added * POINT_SIZE)
-      @point_capacity += added
+      memory.capacity += added
     end
 
     # Buckets of a hash table that is at most 7/8 full, and its size with 24 bytes per entry.

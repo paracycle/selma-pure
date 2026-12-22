@@ -18,6 +18,20 @@ module Selma
       byte < 128 && byte.chr.match?(%r{[A-Za-z0-9!#$%()*+,\-./:;=?@^_~]}) ? 1 : 0
     end.pack("C*").freeze
 
+    # What a byte becomes in an `href`, and in any other value.
+    HREF_BYTES = Array.new(256) do |byte|
+      if HREF_SAFE.getbyte(byte) == 1 then byte.chr
+      elsif byte == 38 then "&amp;"
+      elsif byte == 39 then "&#x27;"
+      else format("%%%02X", byte)
+      end.b.freeze
+    end.freeze
+    VALUE_BYTES = Array.new(256) { |byte| VALUE_ESCAPES.fetch(byte.chr, byte.chr).b.freeze }.freeze
+
+    # Returned by `decode_reference`.
+    NO_REFERENCE = -1
+    DECODED_STRING = -2
+
     private
 
     # Content given `as: :text`.
@@ -73,6 +87,174 @@ module Selma
       return REPLACEMENT_CHARACTER if code == 0 || (code >= 0xD800 && code <= 0xE000) || code >= 0x110000
 
       [code].pack("U").b
+    end
+
+    # ---- the same for a value in the input, in place -----------------------------------------------------------------
+
+    # Decodes the character reference at the `&` at *pos* in a value that ends at *to*. Returns an ASCII character,
+    # DECODED_STRING when the result is in @reference, or NO_REFERENCE; and leaves the end of the reference in
+    # @reference_end.
+    def decode_reference(pos, to)
+      src = @src
+      from = pos += 1
+      return NO_REFERENCE if pos >= to
+
+      byte = src.getbyte(pos)
+      return decode_numeric_reference(pos + 1, to) if byte == 35
+
+      while (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90) || (byte >= 48 && byte <= 57)
+        pos += 1
+        return NO_REFERENCE if pos >= to
+
+        byte = src.getbyte(pos)
+      end
+      return NO_REFERENCE if byte != 59 || pos - from < 2 || pos - from > 31
+
+      @reference_end = pos + 1
+      return 38 if pos - from == 3 && same_name?(from, pos, "amp") && src.getbyte(from) == 97
+
+      @reference = ENTITIES[src.byteslice(from, pos - from)]
+      return NO_REFERENCE if @reference.nil?
+
+      @reference.bytesize == 1 ? @reference.getbyte(0) : DECODED_STRING
+    end
+
+    # *pos* is after the `&#`.
+    def decode_numeric_reference(pos, to)
+      src = @src
+      return NO_REFERENCE if pos >= to
+
+      hexadecimal = src.getbyte(pos) | 32 == 120
+      pos += 1 if hexadecimal
+      from = pos
+      code = 0
+      while pos < to
+        byte = src.getbyte(pos)
+        if byte >= 48 && byte <= 57
+          digit = byte - 48
+        elsif hexadecimal && ((byte >= 97 && byte <= 102) || (byte >= 65 && byte <= 70))
+          digit = (byte | 32) - 87
+        else
+          break
+        end
+        pos += 1
+        return NO_REFERENCE if pos - from > 8
+
+        code = (code * (hexadecimal ? 16 : 10)) + digit
+      end
+      return NO_REFERENCE if pos == from || pos >= to
+
+      @reference_end = src.getbyte(pos) == 59 ? pos + 1 : pos
+      return code if code > 0 && code < 128
+
+      @reference = character(code)
+      DECODED_STRING
+    end
+
+    # Whether a value can be judged as it is in the input, because decoding it would not change the verdict.
+    def judged_undecoded?(from, to, rule)
+      src = @src
+      if rule == Policy::ALLOWED
+        # only `://` matters
+        while (from = src.byteindex(AMPERSAND, from)) && from < to
+          code = decode_reference(from, to)
+          return false if code == 58 || code == 47
+
+          from += 1
+        end
+      else
+        # only what comes before the first of these matters
+        while from < to
+          byte = src.getbyte(from)
+          return true if byte == 58 || byte == 47 || byte == 35
+          return false if byte == 38
+
+          from += 1
+        end
+      end
+      true
+    end
+
+    # Goes over the pending value from *from* to *to* and replaces what is written differently after decoding and
+    # encoding it. The value starts at @value_start.
+    def write_escaped(from, to, href)
+      src = @src
+      pos = @value_start
+      if pos != from
+        copy_until(from)
+        @mark = pos
+      end
+      escapes = href ? HREF_BYTES : VALUE_BYTES
+      while pos < to
+        byte = src.getbyte(pos)
+        if href ? HREF_SAFE.getbyte(byte) == 1 : byte != 38 && byte != 60 && byte != 62 && byte != 34
+          pos += 1
+          next
+        end
+
+        after = pos + 1
+        if byte == 38 && (code = decode_reference(pos, to)) != NO_REFERENCE
+          after = @reference_end
+          if code == DECODED_STRING
+            copy_until(pos)
+            href ? @reference.each_byte { |decoded| write(HREF_BYTES[decoded]) } : write(@reference)
+            @mark = pos = after
+            next
+          end
+          byte = code
+        end
+        escaped = escapes[byte]
+        unless bytes_at?(pos, after, escaped, false)
+          copy_until(pos)
+          write(escaped)
+          @mark = after
+        end
+        pos = after
+      end
+    end
+
+    # Selma leaves out whitespace at the start of a value, and encoding_rs a byte order mark before that.
+    def skip_leading_whitespace(from, to)
+      src = @src
+      from += 3 if src.getbyte(from) == 0xEF && src.getbyte(from + 1) == 0xBB && src.getbyte(from + 2) == 0xBF
+      while from < to
+        byte = src.getbyte(from)
+        if byte <= 32
+          return from if byte != 32 && (byte < 9 || byte > 13)
+
+          from += 1
+        elsif byte < 0xC2 || byte > 0xE3
+          return from
+        else
+          size = unicode_whitespace_size(byte, from)
+          return from if size == 0
+
+          from += size
+        end
+      end
+      from
+    end
+
+    # The size of the whitespace character at *pos* outside of ASCII, or 0.
+    def unicode_whitespace_size(first, pos)
+      src = @src
+      second = src.getbyte(pos + 1)
+      return second == 0x85 || second == 0xA0 ? 2 : 0 if first == 0xC2
+      return 0 if first < 0xE1
+
+      third = src.getbyte(pos + 2)
+      space = if first == 0xE2
+        if second == 0x80
+          third <= 0x8A || third == 0xA8 || third == 0xA9 || third == 0xAF
+        else
+          second == 0x81 && third == 0x9F
+        end
+      elsif first == 0xE1
+        second == 0x9A && third == 0x80
+      else
+        second == 0x80 && third == 0x80
+      end
+      space ? 3 : 0
     end
 
     # encoding_rs drops a byte order mark at the start of whatever it decodes.

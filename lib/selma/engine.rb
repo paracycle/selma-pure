@@ -375,6 +375,10 @@ module Selma
       byte == 32 || (byte <= 13 && byte >= 9 && byte != 11)
     end
 
+    def letter?(byte)
+      (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
+    end
+
     def cdata(pos)
       src = @src
       len = @len

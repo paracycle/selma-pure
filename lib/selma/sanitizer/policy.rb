@@ -4,9 +4,9 @@ module Selma
   class Sanitizer
     # A config resolved into tables the engine can index with a tag's index.
     #
-    # The same rules are kept twice: `allowed` and `protocols` by name, which describe the config completely, and the
-    # packed attribute keys with their rule matrix, which cover names of up to 12 lowercase letters and dashes. The
-    # engine takes the second form for ordinary attributes and falls back to the first for everything else.
+    # The same rules are kept twice: `allowed` and `protocols` by name, for the general path, and as a matrix with a
+    # row per element and a column per attribute. The column of a name of up to 12 lowercase letters and dashes is
+    # looked up by its packed key, and the others in `long_names` come after those.
     class Policy # :nodoc:
       ALLOW = 1
       REMOVE_CONTENTS = 4
@@ -32,7 +32,8 @@ module Selma
 
       attr_reader :flags, :actions, :allow_comments, :allow_doctype, :escape_tagfilter,
         :allowed, :protocols, :everywhere,
-        :keys, :key_ids, :key_mask, :rules, :rows, :custom_rows, :row_size, :protocol_lists, :packs_everything
+        :keys, :key_ids, :key_mask, :rules, :rows, :custom_rows, :row_size, :protocol_lists,
+        :long_names, :first_long_id
 
       def initialize(config)
         @flags = Array.new(Tags::NAMES.size + 1, 0)
@@ -131,17 +132,19 @@ module Selma
       def pack_rules
         names = ["href"] | @everywhere.keys | @allowed.each_value.flat_map(&:keys)
         packable, others = names.partition { |name| name.match?(/\A[a-z][a-z-]{0,11}\z/) }
-        # a name with an uppercase letter is never found, because attribute names are lowercased first
-        @packs_everything = others.all? { |name| name.match?(/[A-Z]/) }
         build_keys(packable)
-        @row_size = packable.size
+        # a name with an uppercase letter is never found, because attribute names are lowercased first
+        @long_names = others.grep_v(/[A-Z]/)
+        @first_long_id = packable.size
+        names = packable + @long_names
+        @row_size = names.size
         @protocol_lists = []
         @rows = Array.new(Tags::NAMES.size + 1, 0)
         @custom_rows = {}
-        @rules = row(nil, packable)
+        @rules = row(nil, names)
         (@allowed.keys | @protocols.keys).each do |element|
           offset = @rules.size
-          @rules.concat(row(element, packable))
+          @rules.concat(row(element, names))
           tag = Tags.index(element)
           tag == Tags::UNKNOWN ? @custom_rows[element] = offset : @rows[tag] = offset
         end

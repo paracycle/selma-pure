@@ -16,11 +16,13 @@ module Selma
     SPACED_SELF_CLOSE = " />".b.freeze
 
     # What becomes of an attribute.
-    AS_IS = 0     # set to the value it has, in the form it has
-    REMOVED = 1
-    REQUOTED = 2  # its value is fine, but not written as `name="value"`
-    REPLACED = 3  # the new value is in @new_value
-    UNTOUCHED = 4 # it has no value to set
+    UNTOUCHED = 0 # it has no value to set
+    SET = 1       # set to the value it has
+    REWRITTEN = 2 # set to the value from @value_start on, with something in it escaped
+    REMOVED = 3
+
+    # Returned by `filter_start_tag` for a tag that needs the general treatment.
+    UNUSUAL = -2
 
     # What an open element does to its end tag.
     END_UNCHANGED = 0
@@ -41,8 +43,11 @@ module Selma
       @next_gt = 0
       @next_amp = 0
       @next_scheme = 0
-      @fate = []
-      @new_value = []
+      @value_start = 0
+      @reference = nil
+      @reference_end = 0
+      @filtered_tags = 0
+      @seen_in_tag = Array.new(@policy ? @policy.row_size : 0, 0)
       # nothing to do but look for the elements that Selma removes in its final pass
       @recheck_actions = Array.new(Tags::NAMES.size + 1, Policy::KEEP)
       if @policy
@@ -58,7 +63,6 @@ module Selma
       @keys = @policy&.keys
       @key_ids = @policy&.key_ids
       @key_mask = @policy ? @policy.key_mask : 0
-      @packs_everything = @policy ? @policy.packs_everything : false
       @protocol_lists = @policy&.protocol_lists
     end
 
@@ -86,13 +90,15 @@ module Selma
         @text_type = Tags::DATA
       end
 
+      @attribute_count = 0
+      @self_closing = false
+      @ends_in_equals = false
       if @src.getbyte(name_end) == 62
-        @attribute_count = 0
-        @self_closing = false
-        @ends_in_equals = false
         pos = name_end + 1
       else
-        pos = scan_attributes(name_end)
+        filtered = @actions[tag] == Policy::KEEP && @emitting && @pass == SANITIZE
+        pos = filtered ? filter_start_tag(tag, lt) : scan_attributes(name_end, @tree_active || @memory_limit)
+        pos = scan_attributes(name_end, true) if pos == UNUSUAL
         return finish(unfinished_plain_start_tag(tag, lt)) if pos < 0
       end
 
@@ -111,7 +117,8 @@ module Selma
       pos
     end
 
-    # Sanitizes the current start tag and returns what to do with the end tag.
+    # Sanitizes the current start tag and returns what to do with the end tag. Attributes that are still there have not
+    # been filtered.
     def sanitize_element(tag, lt, pos, holds_content)
       action = @actions[tag]
       return remove_start_tag(action, lt, pos, holds_content) if action != Policy::KEEP
@@ -119,7 +126,8 @@ module Selma
 
       emptied = tag == Tags::IFRAME && holds_content
       @self_closing = false if emptied
-      if @attribute_count > 0 && !sanitize_attributes(tag, lt, pos)
+      @attribute_count = 0 if @pass == REWRITE && @attribute_count > 0 && filter_start_tag(tag, lt) != UNUSUAL
+      if @attribute_count > 0 && !sanitize_unusual_attributes(tag, lt, pos)
         return remove_start_tag(Policy::REMOVE | Policy::REMOVE_WITH_TEXT, lt, pos, holds_content)
       end
 
@@ -206,7 +214,7 @@ module Selma
       if @src.getbyte(name_end) == 62
         pos = name_end + 1
       else
-        pos = scan_attributes(name_end)
+        pos = scan_attributes(name_end, false)
         return finish(unfinished_end_tag(tag, lt)) if pos < 0
       end
       if @tree_active
@@ -313,70 +321,131 @@ module Selma
 
     # ---- attributes ------------------------------------------------------------------------------------------------
 
-    # Filters the attributes of the current tag, which is allowed. Returns false when the whole element has to go.
-    def sanitize_attributes(tag, lt, pos)
-      return sanitize_unusual_attributes(tag, lt, pos) if tag == Tags::META
+    # Scans the attributes of a start tag that is allowed and filters them on the way, which spares recording them.
+    # Returns the offset after the tag, -1 when the input ends inside it, or UNUSUAL, and then the output is as it was
+    # before.
+    #
+    # lol-html writes a tag anew once an attribute was set or removed: with one space before each attribute that is
+    # left, and with the values that were set in double quotes. This writes such a tag right away, and takes it back
+    # when nothing has changed in the end. *edge* is where the text written so far would end in the input.
+    def filter_start_tag(tag, lt)
+      return UNUSUAL if tag == Tags::META || tag == Tags::IFRAME
+      # whether these leave or enter foreign content depends on their attributes
+      return UNUSUAL if @tree_active && (tag == Tags::FONT || tag == Tags::UNKNOWN)
 
       src = @src
-      keys = @keys
-      mask = @key_mask
-      row = @rows[tag]
-      row = custom_row(lt) if tag == Tags::UNKNOWN
-      count = @attribute_count
-      seen = 0
-      edge = @name_end # where the text written so far would end
-      changed = false  # an attribute was removed or set, so lol-html writes the tag anew
-      differs = false  # and that makes a difference
-      index = 0
-      while index < count
-        key = @attribute_key[index]
-        from = @name_from[index]
-        fate = REMOVED
-        if key != 0
-          slot = (key ^ (key >> 7) ^ (key >> 17)) & mask
-          while (found = keys[slot]) != 0
-            if found == key
-              id = @key_ids[slot]
-              bit = 1 << id
-              return sanitize_unusual_attributes(tag, lt, pos) if seen & bit != 0
+      row = tag == Tags::UNKNOWN ? custom_row(lt) : @rows[tag]
+      serial = @filtered_tags += 1
+      mark = @mark
+      used = @out.bytesize
+      pos = edge = @name_end
+      changed = false # an attribute was set or removed
+      written = false # an attribute is left
+      respaced = false
 
-              seen |= bit
-              rule = @rules[row + id]
-              fate = judge_attribute(index, id, rule) if rule != Policy::FORBIDDEN
-              break
-            end
-            slot = (slot + 1) & mask
-          end
-        elsif !@packs_everything || !letter?(src.getbyte(from))
-          return sanitize_unusual_attributes(tag, lt, pos)
-        end
-        @fate[index] = fate
-        if fate == AS_IS
-          changed = true
-        elsif fate != UNTOUCHED
-          changed = true
-          differs = true
-        end
-        differs = true if from != edge + 1 || src.getbyte(edge) != 32
-        edge = @raw_to[index]
-        index += 1
-      end
-      return true unless changed
+      while true
+        from = next_attribute(pos)
+        return rewind(mark, used, -1) if from < 0
 
-      unless differs
-        differs = if @self_closing
-          pos != edge + 3 || src.getbyte(edge) != 32
+        byte = src.getbyte(from)
+        break if byte == 62
+        # `=` cannot be removed, `<!--` removes the element, and a byte order mark is not seen
+        return rewind(mark, used, UNUSUAL) if byte == 61 || byte == 60 || byte == 0xEF
+
+        pos = scan_attribute(from)
+        return rewind(mark, used, -1) if pos < 0
+
+        id = attribute_id(from)
+        rule = id < 0 ? Policy::FORBIDDEN : @rules[row + id]
+        if rule == Policy::FORBIDDEN
+          fate = REMOVED
         else
-          pos != edge + 1
+          return rewind(mark, used, UNUSUAL) if @seen_in_tag[id] == serial
+
+          @seen_in_tag[id] = serial
+          fate = judge_value(@scanned_value_from, @scanned_value_to, id, rule)
         end
-        return true unless differs
+
+        if fate == REMOVED
+          changed = true
+          copy_until(edge)
+          @mark = edge = @scanned_to
+          next
+        end
+
+        written = true
+        if from != edge + 1 || src.getbyte(edge) != 32
+          respaced = true
+          copy_until(edge)
+          write(SPACE)
+          @mark = from
+        end
+        if fate != UNTOUCHED
+          changed = true
+          write_value(fate, id == Policy::HREF) if fate == REWRITTEN || !plainly_quoted?
+        end
+        edge = @scanned_to
       end
-      write_filtered_tag(pos)
-      true
+
+      if changed
+        finish_filtered_tag(edge, from, written)
+      elsif respaced
+        rewind(mark, used, 0)
+      end
+      from + 1
     end
 
-    def letter?(byte)
-      (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
+    # Writes the end of a tag that was changed; *gt* is its `>`.
+    def finish_filtered_tag(edge, gt, written)
+      if !@self_closing
+        return if edge == gt
+
+        copy_until(edge)
+        @mark = gt
+      elsif written
+        return if edge == gt - 2 && @src.getbyte(edge) == 32
+
+        copy_until(edge)
+        write(SPACE)
+        @mark = gt - 1
+      else
+        return if edge == gt - 1
+
+        copy_until(edge)
+        @mark = gt - 1
+      end
+    end
+
+    # Whether the attribute is written as `name="value"`.
+    def plainly_quoted?
+      from = @scanned_value_from
+      from == @scanned_name_to + 2 && @src.getbyte(from - 1) == 34
+    end
+
+    # Writes the value of an attribute that was set and cannot be copied along with its name.
+    def write_value(fate, href)
+      from = @scanned_value_from
+      to = @scanned_value_to
+      quoted = plainly_quoted?
+      unless quoted
+        copy_until(@scanned_name_to)
+        write(EQUALS_QUOTE)
+        @mark = from
+      end
+      write_escaped(from, to, href) if fate == REWRITTEN
+      return if quoted
+
+      copy_until(to)
+      write(QUOTE)
+      @mark = @scanned_to
+    end
+
+    # Takes back what was written since @mark was *mark* and @out had the size *used*.
+    def rewind(mark, used, result)
+      @mark = mark
+      written = @out.bytesize - used
+      @out.bytesplice(used, written, EMPTY) if written > 0
+      result
     end
 
     # Where the rules for an element outside the tag table start.
@@ -385,61 +454,103 @@ module Selma
       rows.empty? ? 0 : rows.fetch(name_string(lt + 1, @name_end), 0)
     end
 
-    # What becomes of an attribute whose name is allowed.
-    def judge_attribute(index, id, rule)
-      from = @value_from[index]
-      to = @value_to[index]
+    # The column of the scanned name, which starts at *from*, in the rules; or -1.
+    def attribute_id(from)
+      key = @scanned_key
+      return long_name_id(from, @scanned_name_to) if key == 0
+
+      keys = @keys
+      mask = @key_mask
+      slot = (key ^ (key >> 7) ^ (key >> 17)) & mask
+      while (found = keys[slot]) != key
+        return -1 if found == 0
+
+        slot = (slot + 1) & mask
+      end
+      @key_ids[slot]
+    end
+
+    def long_name_id(from, to)
+      names = @policy.long_names
+      index = 0
+      while index < names.size
+        return @policy.first_long_id + index if same_name?(from, to, names[index])
+
+        index += 1
+      end
+      -1
+    end
+
+    # What becomes of an attribute whose name is allowed, by its value.
+    def judge_value(from, to, id, rule)
       return UNTOUCHED if from >= to
 
       src = @src
       first = src.getbyte(from)
-      return judge_unclean_value(index, id, rule) if first <= 32 || first >= 128
+      return judge_unclean_value(from, to, id, rule) if first <= 32 || first >= 128
 
       amp = @next_amp
       if amp < from
         amp = src.byteindex(AMPERSAND, from) || @len
         @next_amp = amp
       end
-      return judge_unclean_value(index, id, rule) if amp < to
+      return judge_unclean_value(from, to, id, rule) if amp < to
+      return REMOVED unless clean_value_allowed?(from, to, rule)
 
+      @value_start = from
+      needs_escaping?(from, to, id) ? REWRITTEN : SET
+    end
+
+    # Whether the config accepts a value that has no character references.
+    def clean_value_allowed?(from, to, rule)
       if rule == Policy::ALLOWED
         scheme = @next_scheme
         if scheme < from
-          scheme = src.byteindex(SCHEME, from) || @len
+          scheme = @src.byteindex(SCHEME, from) || @len
           @next_scheme = scheme
         end
-        return REMOVED if scheme + 3 <= to
+        scheme + 3 > to
       else
-        return REMOVED unless protocol_accepted?(@protocol_lists[rule - Policy::PROTOCOLS], from, to)
+        protocol_accepted?(@protocol_lists[rule - Policy::PROTOCOLS], from, to)
       end
+    end
 
-      quoted = src.getbyte(from - 1) == 34
-      if id == Policy::HREF
-        pos = from
-        while pos < to
-          return judge_unclean_value(index, id, rule) if HREF_SAFE.getbyte(src.getbyte(pos)) == 0
+    def needs_escaping?(from, to, id)
+      return !safe_in_href?(from, to) if id == Policy::HREF
 
-          pos += 1
-        end
-      else
-        gt = @next_gt
-        if gt < from
-          gt = src.byteindex(GT, from) || @len
-          @next_gt = gt
-        end
-        lt = @next_lt
-        if lt < from
-          lt = src.byteindex(LT, from) || @len
-          @next_lt = lt
-        end
-        return judge_unclean_value(index, id, rule) if gt < to || lt < to || (!quoted && double_quote?(from, to))
+      src = @src
+      gt = @next_gt
+      if gt < from
+        gt = src.byteindex(GT, from) || @len
+        @next_gt = gt
       end
-      quoted && @name_to[index] == from - 2 ? AS_IS : REQUOTED
+      return true if gt < to
+
+      lt = @next_lt
+      if lt < from
+        lt = src.byteindex(LT, from) || @len
+        @next_lt = lt
+      end
+      lt < to || (src.getbyte(from - 1) != 34 && double_quote?(from, to))
+    end
+
+    def safe_in_href?(from, to)
+      src = @src
+      safe = HREF_SAFE
+      src.bytesize
+      while from < to
+        return false if safe.getbyte(src.getbyte(from)) == 0
+
+        from += 1
+      end
+      true
     end
 
     def double_quote?(from, to)
+      src = @src
+      src.bytesize
       while from < to
-        return true if @src.getbyte(from) == 34
+        return true if src.getbyte(from) == 34
 
         from += 1
       end
@@ -472,67 +583,21 @@ module Selma
       false
     end
 
-    # The same decision for a value that has to be decoded or escaped, or may have to.
-    def judge_unclean_value(index, id, rule)
-      value = without_bom(@src.byteslice(@value_from[index], @value_to[index] - @value_from[index]))
-      value = clean_value(value)
-      return UNTOUCHED if value.empty?
+    # The same decision for a value with leading whitespace or character references, or that may have some.
+    def judge_unclean_value(from, to, id, rule)
+      from = skip_leading_whitespace(from, to)
+      return UNTOUCHED if from >= to
 
-      if rule == Policy::ALLOWED
-        return REMOVED if value.include?(SCHEME)
+      allowed = if judged_undecoded?(from, to, rule)
+        clean_value_allowed?(from, to, rule)
       else
-        return REMOVED unless protocol_allowed?(@protocol_lists[rule - Policy::PROTOCOLS], value)
+        value = decode_references(@src.byteslice(from, to - from))
+        rule == Policy::ALLOWED ? !value.include?(SCHEME) : protocol_allowed?(@protocol_lists[rule - Policy::PROTOCOLS], value)
       end
-      value = id == Policy::HREF ? escape_href(value) : escape_value(value)
-      from = @value_from[index]
-      if @src.getbyte(from - 1) == 34 && @name_to[index] == from - 2 && value.bytesize == @value_to[index] - from &&
-          @src.byteslice(from, value.bytesize) == value
-        return AS_IS
-      end
+      return REMOVED unless allowed
 
-      @new_value[index] = value
-      REPLACED
-    end
-
-    # Writes the current tag from @fate, copying what can be copied in one piece.
-    def write_filtered_tag(pos)
-      src = @src
-      edge = @name_end
-      written = false
-      index = 0
-      while index < @attribute_count
-        fate = @fate[index]
-        if fate != REMOVED
-          written = true
-          from = @name_from[index]
-          if from != edge + 1 || src.getbyte(edge) != 32
-            copy_until(edge)
-            if src.getbyte(from - 1) == 32
-              @mark = from - 1
-            else
-              write(SPACE)
-              @mark = from
-            end
-          end
-          if fate == REQUOTED || fate == REPLACED
-            copy_until(@name_to[index])
-            write(EQUALS_QUOTE)
-            if fate == REQUOTED
-              @mark = @value_from[index]
-              copy_until(@value_to[index])
-            else
-              write(@new_value[index])
-            end
-            write(QUOTE)
-            @mark = @raw_to[index]
-          end
-          edge = @raw_to[index]
-        end
-        index += 1
-      end
-      copy_until(edge)
-      write(@self_closing ? (written ? SPACED_SELF_CLOSE : SELF_CLOSE) : GT)
-      @mark = pos
+      @value_start = from
+      REWRITTEN
     end
 
     # Attributes that need the general treatment: repeated ones, and names other than letters and dashes.
