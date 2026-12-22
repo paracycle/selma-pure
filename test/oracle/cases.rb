@@ -77,6 +77,7 @@ module OracleCases
         "NUL and control characters" => [:RELAXED, "a\0<p\0>b</p\0><p title=\"\0\u0001\">c\v\f</p>"],
         "empty" => [:RELAXED, ""],
         "a long value and a long text" => [:RELAXED, "<p title=\"#{"é&" * 300}\">#{"x" * 3000}</p>"],
+        "attributes that start with a dash" => [{ elements: ["a"], attributes: { "a" => ["-", "-a", "--b", "a-", "-twelve-long", "-thirteen-lon"] } }, "<a -=1 -A=2 --b=3 a-=4 -twelve-long=5 -thirteen-lon=6 -c=7 --=8>x</a>"],
         "references to a character and a combining one" => [:RELAXED, "<p title=\"&nvlt;&nvgt;&bne;\"><a href=\"&nvlt;\">x</a></p>"],
       }
     end

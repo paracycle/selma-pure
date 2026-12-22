@@ -135,7 +135,7 @@ module Selma
 
       def pack_rules
         names = ["href"] | @everywhere.keys | @allowed.each_value.flat_map(&:keys)
-        packable, others = names.partition { |name| name.match?(/\A[a-z][a-z-]{0,11}\z/) }
+        packable, others = names.partition { |name| name.match?(/\A[a-z-]{1,12}\z/) }
         build_keys(packable)
         # a name with an uppercase letter is never found, because attribute names are lowercased first
         @long_names = others.grep_v(/[A-Z]/)
