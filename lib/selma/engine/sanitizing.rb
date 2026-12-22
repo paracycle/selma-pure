@@ -384,10 +384,7 @@ module Selma
         elsif @seen_in_tag[id] == serial
           unless repeated
             rewind(mark, used, 0)
-            return UNUSUAL unless choose_values(row, next_amp, next_scheme, next_gt, next_lt)
-
-            search_again_from(next_amp, next_scheme, next_gt, next_lt)
-            return filter_start_tag(tag, lt, true)
+            return filter_repeated(tag, lt, row, next_amp, next_scheme, next_gt, next_lt)
           end
           fate = @chosen[id * 4] == REMOVED ? REMOVED : UNTOUCHED
         else
@@ -424,10 +421,28 @@ module Selma
       from + 1
     end
 
+    # Filters the current tag from the start, in two steps.
+    #
+    # `judge_value` remembers the next `&` and so on, and only ever looks further ahead. To judge a tag again, it needs
+    # what it knew at the start of that tag. Forgetting it all would make a search over the rest of the input.
+    def filter_repeated(tag, lt, row, next_amp, next_scheme, next_gt, next_lt)
+      search_again_from(next_amp, next_scheme, next_gt, next_lt)
+      return UNUSUAL unless choose_values(row)
+
+      search_again_from(next_amp, next_scheme, next_gt, next_lt)
+      filter_start_tag(tag, lt, true)
+    end
+
+    def search_again_from(next_amp, next_scheme, next_gt, next_lt)
+      @next_amp = next_amp
+      @next_scheme = next_scheme
+      @next_gt = next_gt
+      @next_lt = next_lt
+    end
+
     # Finds the value every allowed attribute in the current tag gets. Returns false for a tag that needs the general
     # treatment, like one with a good value after a forbidden one, which makes lol-html add an attribute.
-    def choose_values(row, next_amp, next_scheme, next_gt, next_lt)
-      search_again_from(next_amp, next_scheme, next_gt, next_lt)
+    def choose_values(row)
       src = @src
       serial = @filtered_tags += 1
       pos = @name_end
@@ -460,15 +475,6 @@ module Selma
         @chosen[(id * 4) + 2] = @scanned_value_to
         @chosen[(id * 4) + 3] = @value_start
       end
-    end
-
-    # `judge_value` remembers the next `&` and so on, and only ever looks further ahead. To judge a tag again, it needs
-    # what it knew at the start of that tag. Forgetting it all would make a search over the rest of the input.
-    def search_again_from(next_amp, next_scheme, next_gt, next_lt)
-      @next_amp = next_amp
-      @next_scheme = next_scheme
-      @next_gt = next_gt
-      @next_lt = next_lt
     end
 
     # Gives the scanned attribute the value found by `choose_values`.
